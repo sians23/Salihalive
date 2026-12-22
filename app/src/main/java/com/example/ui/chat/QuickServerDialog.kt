@@ -30,7 +30,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -49,7 +48,6 @@ import com.example.R
 import com.example.domain.model.ApiFormat
 import com.example.domain.model.AuthType
 import com.example.domain.model.ConnectionTestResult
-import com.example.domain.model.NvidiaModelRouter
 import com.example.domain.model.ServerConfig
 import com.example.ui.theme.LumenTheme
 
@@ -71,37 +69,24 @@ fun QuickServerSheet(
     val lumenColors = LumenTheme.colors
 
     var baseUrl by remember(initialConfig) {
-        mutableStateOf(initialConfig.baseUrl.ifBlank { "https://integrate.api.nvidia.com" })
+        mutableStateOf(initialConfig.baseUrl)
     }
     var apiFormat by remember(initialConfig) {
         mutableStateOf(if (initialConfig.baseUrl.isBlank()) ApiFormat.OPENAI_COMPATIBLE else initialConfig.apiFormat)
     }
     var customPath by remember(initialConfig) { mutableStateOf(initialConfig.customEndpointPath) }
     var modelName by remember(initialConfig) {
-        mutableStateOf(
-            initialConfig.modelName.ifBlank { NvidiaModelRouter.MODEL_FAST }
-        )
+        mutableStateOf(initialConfig.modelName.ifBlank { "local-model" })
     }
-    var autoModelSelection by remember(initialConfig) {
-        mutableStateOf(initialConfig.autoModelSelection)
-    }
-
-    fun resolvedAuthType(url: String): AuthType =
-        if (url.contains("integrate.api.nvidia.com", ignoreCase = true)) {
-            AuthType.BEARER_TOKEN
-        } else {
-            AuthType.NONE
-        }
 
     fun currentDraft(): ServerConfig {
         val trimmedUrl = baseUrl.trim()
         return initialConfig.copy(
             baseUrl = trimmedUrl,
             apiFormat = apiFormat,
-            authType = resolvedAuthType(trimmedUrl),
+            authType = AuthType.NONE,
             customEndpointPath = customPath.trim(),
-            modelName = modelName.trim(),
-            autoModelSelection = autoModelSelection
+            modelName = modelName.trim()
         )
     }
 
@@ -142,16 +127,6 @@ fun QuickServerSheet(
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SuggestionChip(
-                        onClick = {
-                            baseUrl = "https://integrate.api.nvidia.com"
-                            apiFormat = ApiFormat.OPENAI_COMPATIBLE
-                            modelName = NvidiaModelRouter.MODEL_FAST
-                            autoModelSelection = true
-                        },
-                        label = { Text(stringResource(id = R.string.server_preset_nvidia)) },
-                        modifier = Modifier.testTag("preset_nvidia_chip")
-                    )
                     SuggestionChip(
                         onClick = {
                             baseUrl = "http://10.0.2.2:11434"
@@ -223,52 +198,9 @@ fun QuickServerSheet(
                 )
             }
 
-            val isNvidia = baseUrl.contains("integrate.api.nvidia.com", ignoreCase = true)
-
-            AnimatedVisibility(visible = isNvidia) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(1.dp, lumenColors.dividerSubtle),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = stringResource(id = R.string.server_auto_model_title),
-                                style = MaterialTheme.typography.titleSmall
-                            )
-                            Text(
-                                text = stringResource(id = R.string.server_auto_model_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = autoModelSelection,
-                            onCheckedChange = { autoModelSelection = it },
-                            modifier = Modifier.testTag("auto_model_switch")
-                        )
-                    }
-                }
-            }
-
             OutlinedTextField(
                 value = modelName,
-                onValueChange = {
-                    modelName = it
-                    if (isNvidia) autoModelSelection = false
-                },
-                enabled = !(isNvidia && autoModelSelection),
+                onValueChange = { modelName = it },
                 label = { Text(stringResource(id = R.string.server_model_label)) },
                 placeholder = { Text(stringResource(id = R.string.server_model_hint)) },
                 singleLine = true,
@@ -276,36 +208,6 @@ fun QuickServerSheet(
                     .fillMaxWidth()
                     .testTag("server_model_input")
             )
-
-            AnimatedVisibility(visible = isNvidia) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(id = R.string.server_nvidia_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        NvidiaModelRouter.freeModels.forEach { preset ->
-                            val categoryText = stringResource(id = preset.category.labelRes)
-                            FilterChip(
-                                selected = !autoModelSelection && modelName == preset.modelId,
-                                onClick = {
-                                    modelName = preset.modelId
-                                    autoModelSelection = false
-                                },
-                                label = {
-                                    Text("$categoryText · ${preset.shortName}", maxLines = 1)
-                                }
-                            )
-                        }
-                    }
-                }
-            }
 
             // Bağlantı testi sonucu
             AnimatedVisibility(visible = testResult != null) {

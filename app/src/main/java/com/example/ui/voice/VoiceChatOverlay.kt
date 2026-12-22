@@ -63,7 +63,7 @@ import com.example.ui.theme.LumenTheme
 import com.example.ui.theme.LumenViolet
 
 /**
- * NVIDIA metin yanıtlarını Android konuşma tanıma ve cihaz TTS motoruyla sunan sesli sohbet arayüzü.
+ * Gemini Live sesli görüşmesinin durumunu ve metin dökümlerini gösterir.
  */
 @Composable
 fun VoiceChatOverlay(
@@ -81,6 +81,8 @@ fun VoiceChatOverlay(
     canRetrySpeech: Boolean = false,
     canResumeListening: Boolean = true,
     onRetrySpeechOutput: () -> Unit = {},
+    errorMessage: String? = null,
+    warningMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -243,7 +245,8 @@ fun VoiceChatOverlay(
                         if (phase == VoicePhase.AUDIO_ERROR) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = stringResource(id = R.string.voice_audio_error_desc),
+                                text = errorMessage
+                                    ?: stringResource(id = R.string.voice_audio_error_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFFFB4AB),
                                 textAlign = TextAlign.Center
@@ -266,6 +269,15 @@ fun VoiceChatOverlay(
                                     )
                                 )
                             }
+                        }
+                        warningMessage?.let { warning ->
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = warning,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFFD180),
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }

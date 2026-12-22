@@ -3,7 +3,6 @@ package com.example.data.remote.sse
 import com.example.core.common.AppError
 import com.example.di.IoDispatcher
 import com.example.domain.model.ApiFormat
-import com.example.domain.model.AuthType
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.ConnectionTestResult
 import com.example.domain.model.MessageRole
@@ -55,10 +54,7 @@ class AiStreamingClient @Inject constructor(
      */
     fun streamChat(
         config: ServerConfig,
-        apiKey: String,
-        history: List<ChatMessage>,
-        maxTokens: Int? = null,
-        disableThinking: Boolean = false
+        history: List<ChatMessage>
     ): Flow<StreamEvent> = flow {
         val url = config.resolvedChatUrl()
         if (url.isBlank()) {
@@ -66,13 +62,11 @@ class AiStreamingClient @Inject constructor(
             return@flow
         }
 
-        val payload = buildChatRequestBody(config, history, maxTokens, disableThinking)
+        val payload = buildChatRequestBody(config, history)
         val requestBuilder = Request.Builder()
             .url(url)
             .header("Accept", "text/event-stream, application/x-ndjson, application/json")
             .post(payload.toString().toRequestBody(jsonMediaType))
-
-        applyAuthHeader(requestBuilder, config, apiKey)
 
         val call = try {
             okHttpClient.newCall(requestBuilder.build())
@@ -163,10 +157,7 @@ class AiStreamingClient @Inject constructor(
     /**
      * Sunucuya ping atıp yanıt süresini (ms) ve mevcut model listesini döndürür.
      */
-    suspend fun testConnection(
-        config: ServerConfig,
-        apiKey: String
-    ): ConnectionTestResult = withContext(ioDispatcher) {
+    suspend fun testConnection(config: ServerConfig): ConnectionTestResult = withContext(ioDispatcher) {
         val url = config.resolvedPingUrl()
         if (url.isBlank()) {
             return@withContext ConnectionTestResult(
@@ -181,8 +172,6 @@ class AiStreamingClient @Inject constructor(
             .build()
 
         val requestBuilder = Request.Builder().url(url).get()
-        applyAuthHeader(requestBuilder, config, apiKey)
-
         val start = System.currentTimeMillis()
         try {
             val request = requestBuilder.build()
@@ -233,9 +222,7 @@ class AiStreamingClient @Inject constructor(
 
     private fun buildChatRequestBody(
         config: ServerConfig,
-        history: List<ChatMessage>,
-        maxTokens: Int?,
-        disableThinking: Boolean
+        history: List<ChatMessage>
     ): JSONObject {
         val messagesArray = JSONArray()
 
@@ -269,34 +256,10 @@ class AiStreamingClient @Inject constructor(
             put("messages", messagesArray)
             put("stream", true)
             if (config.apiFormat == ApiFormat.OLLAMA) {
-                val options = JSONObject().put("temperature", config.temperature.toDouble())
-                if (maxTokens != null) {
-                    options.put("num_predict", maxTokens)
-                }
-                put("options", options)
+                put("options", JSONObject().put("temperature", config.temperature.toDouble()))
             } else {
                 put("temperature", config.temperature.toDouble())
-                if (maxTokens != null) {
-                    put("max_tokens", maxTokens)
-                }
-                // NVIDIA Nemotron modellerinde gizli düşünme tokenlarını kapatıp ilk yanıt süresini ciddi ölçüde düşürür
-                if (disableThinking && config.isNvidiaEndpoint()) {
-                    put("chat_template_kwargs", JSONObject().put("enable_thinking", false))
-                }
             }
-        }
-    }
-
-    private fun applyAuthHeader(builder: Request.Builder, config: ServerConfig, apiKey: String) {
-        val key = apiKey.trim()
-        if (key.isEmpty()) return
-        when (config.authType) {
-            AuthType.BEARER_TOKEN -> builder.header("Authorization", "Bearer $key")
-            AuthType.API_KEY_HEADER -> {
-                val headerName = config.customApiKeyHeader.trim().ifBlank { "x-api-key" }
-                builder.header(headerName, key)
-            }
-            AuthType.NONE -> Unit
         }
     }
 

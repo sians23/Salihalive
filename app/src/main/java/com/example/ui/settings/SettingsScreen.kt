@@ -42,7 +42,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,16 +59,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.domain.model.ApiFormat
 import com.example.domain.model.AuthType
-import com.example.domain.model.NvidiaModelRouter
 import com.example.domain.model.ServerConfig
 import com.example.domain.model.ThemeMode
+import com.example.ui.voice.GeminiLiveVoices
 import com.example.ui.theme.LumenTheme
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -88,7 +86,9 @@ fun SettingsRoute(
         uiState = uiState,
         onBack = onBack,
         onSaveServerConfig = viewModel::saveServerConfig,
+        onSaveGeminiSettings = viewModel::saveGeminiSettings,
         onTestConnection = viewModel::testConnection,
+        onPreviewVoice = viewModel::previewVoice,
         onThemeModeChange = viewModel::setThemeMode,
         onFontScaleChange = viewModel::setFontScale,
         onLanguageChange = viewModel::setLanguageCode,
@@ -105,8 +105,10 @@ fun SettingsRoute(
 fun SettingsScreen(
     uiState: SettingsUiState,
     onBack: () -> Unit,
-    onSaveServerConfig: (ServerConfig, String, Boolean) -> Unit,
+    onSaveServerConfig: (ServerConfig) -> Unit,
+    onSaveGeminiSettings: (String, String) -> Unit = { _, _ -> },
     onTestConnection: (ServerConfig) -> Unit,
+    onPreviewVoice: (String, String) -> Unit = { _, _ -> },
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontScaleChange: (Float) -> Unit,
     onLanguageChange: (String) -> Unit,
@@ -123,20 +125,15 @@ fun SettingsScreen(
     var apiFormat by remember { mutableStateOf(uiState.serverConfig.apiFormat) }
     var customPath by remember { mutableStateOf(uiState.serverConfig.customEndpointPath) }
     var modelName by remember { mutableStateOf(uiState.serverConfig.modelName) }
-    var autoModelSelection by remember { mutableStateOf(uiState.serverConfig.autoModelSelection) }
     var systemPrompt by remember { mutableStateOf(uiState.serverConfig.systemPrompt) }
-    var nvidiaApiKey by remember { mutableStateOf("") }
-    var removeNvidiaApiKey by remember { mutableStateOf(false) }
     var temperature by remember { mutableFloatStateOf(uiState.serverConfig.temperature) }
+    var liveBackendUrl by remember { mutableStateOf(uiState.liveBackendUrl) }
+    var liveVoiceName by remember { mutableStateOf(uiState.liveVoiceName) }
     var initializedFromStore by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.saveEventId) {
         if (uiState.saveEventId > 0) {
-            if (uiState.saveSucceeded == true) {
-                nvidiaApiKey = ""
-                removeNvidiaApiKey = false
-            }
             snackbarHostState.showSnackbar(
                 if (uiState.saveSucceeded == true) savedMsg else saveErrorMsg
             )
@@ -149,28 +146,22 @@ fun SettingsScreen(
             apiFormat = uiState.serverConfig.apiFormat
             customPath = uiState.serverConfig.customEndpointPath
             modelName = uiState.serverConfig.modelName
-            autoModelSelection = uiState.serverConfig.autoModelSelection
             systemPrompt = uiState.serverConfig.systemPrompt
             temperature = uiState.serverConfig.temperature
+            liveBackendUrl = uiState.liveBackendUrl
+            liveVoiceName = uiState.liveVoiceName
             initializedFromStore = true
         }
     }
-
-    val isNvidia = baseUrl.contains("integrate.api.nvidia.com", ignoreCase = true)
 
     fun buildDraft(): ServerConfig {
         val trimmedUrl = baseUrl.trim()
         return ServerConfig(
             baseUrl = trimmedUrl,
             apiFormat = apiFormat,
-            authType = if (trimmedUrl.contains("integrate.api.nvidia.com", ignoreCase = true)) {
-                AuthType.BEARER_TOKEN
-            } else {
-                AuthType.NONE
-            },
+            authType = AuthType.NONE,
             customEndpointPath = customPath.trim(),
             modelName = modelName.trim(),
-            autoModelSelection = autoModelSelection,
             systemPrompt = systemPrompt.trim(),
             temperature = temperature
         )
@@ -208,7 +199,8 @@ fun SettingsScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            onSaveServerConfig(buildDraft(), nvidiaApiKey, removeNvidiaApiKey)
+                            onSaveGeminiSettings(liveBackendUrl.trim(), liveVoiceName)
+                            onSaveServerConfig(buildDraft())
                         },
                         enabled = !uiState.isSavingServerConfig,
                         modifier = Modifier.testTag("settings_save_button")
@@ -240,6 +232,71 @@ fun SettingsScreen(
                     .widthIn(max = 680.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
+                SettingsSectionCard(title = stringResource(id = R.string.settings_section_live_voice)) {
+                    Text(
+                        text = stringResource(id = R.string.settings_live_backend_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = liveBackendUrl,
+                        onValueChange = { liveBackendUrl = it },
+                        label = { Text(stringResource(id = R.string.settings_live_backend_url)) },
+                        placeholder = { Text(stringResource(id = R.string.settings_live_backend_url_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_live_backend_url")
+                    )
+                    Text(
+                        text = stringResource(id = R.string.settings_live_voice_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GeminiLiveVoices.names.forEach { voice ->
+                            FilterChip(
+                                selected = liveVoiceName == voice,
+                                onClick = { liveVoiceName = voice },
+                                label = { Text(voice) }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onPreviewVoice(liveBackendUrl.trim(), liveVoiceName) },
+                        enabled = !uiState.isPreviewingVoice && liveBackendUrl.isNotBlank(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_preview_voice")
+                    ) {
+                        if (uiState.isPreviewingVoice) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(stringResource(id = R.string.settings_preview_voice))
+                    }
+                    uiState.voicePreviewMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (uiState.voicePreviewError) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        )
+                    }
+                }
+
                 // 1. Sunucu & Model
                 SettingsSectionCard(title = stringResource(id = R.string.settings_section_server)) {
                     Row(
@@ -250,19 +307,9 @@ fun SettingsScreen(
                     ) {
                         SuggestionChip(
                             onClick = {
-                                baseUrl = "https://integrate.api.nvidia.com"
-                                apiFormat = ApiFormat.OPENAI_COMPATIBLE
-                                modelName = NvidiaModelRouter.MODEL_FAST
-                                autoModelSelection = true
-                            },
-                            label = { Text(stringResource(id = R.string.server_preset_nvidia)) }
-                        )
-                        SuggestionChip(
-                            onClick = {
                                 baseUrl = "http://10.0.2.2:11434"
                                 apiFormat = ApiFormat.OLLAMA
                                 modelName = "llama3.2"
-                                autoModelSelection = false
                             },
                             label = { Text(stringResource(id = R.string.server_preset_ollama)) }
                         )
@@ -271,7 +318,6 @@ fun SettingsScreen(
                                 baseUrl = "http://10.0.2.2:1234"
                                 apiFormat = ApiFormat.OPENAI_COMPATIBLE
                                 modelName = "local-model"
-                                autoModelSelection = false
                             },
                             label = { Text(stringResource(id = R.string.server_preset_lmstudio)) }
                         )
@@ -319,116 +365,14 @@ fun SettingsScreen(
                         )
                     }
 
-                    AnimatedVisibility(visible = isNvidia) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(id = R.string.server_auto_model_title),
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                    Text(
-                                        text = stringResource(id = R.string.server_auto_model_desc),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = autoModelSelection,
-                                    onCheckedChange = { autoModelSelection = it }
-                                )
-                            }
-                            Text(
-                                text = stringResource(id = R.string.server_nvidia_hint),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            OutlinedTextField(
-                                value = nvidiaApiKey,
-                                onValueChange = {
-                                    nvidiaApiKey = it
-                                    removeNvidiaApiKey = false
-                                },
-                                label = { Text(stringResource(id = R.string.settings_nvidia_api_key)) },
-                                placeholder = { Text(stringResource(id = R.string.settings_nvidia_api_key_hint)) },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_nvidia_api_key")
-                            )
-                            Text(
-                                text = stringResource(
-                                    id = if (uiState.hasNvidiaApiKey && !removeNvidiaApiKey) {
-                                        R.string.settings_api_key_saved
-                                    } else {
-                                        R.string.settings_api_key_help
-                                    }
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (uiState.hasNvidiaApiKey && !removeNvidiaApiKey) {
-                                TextButton(
-                                    onClick = {
-                                        nvidiaApiKey = ""
-                                        removeNvidiaApiKey = true
-                                    }
-                                ) {
-                                    Text(stringResource(id = R.string.settings_remove_api_key))
-                                }
-                            }
-                            if (uiState.apiKeyStorageUnavailable) {
-                                Text(
-                                    text = stringResource(id = R.string.settings_api_key_storage_error),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    }
-
                     OutlinedTextField(
                         value = modelName,
-                        onValueChange = {
-                            modelName = it
-                            if (isNvidia) autoModelSelection = false
-                        },
-                        enabled = !(isNvidia && autoModelSelection),
+                        onValueChange = { modelName = it },
                         label = { Text(stringResource(id = R.string.server_model_label)) },
                         placeholder = { Text(stringResource(id = R.string.server_model_hint)) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-
-                    AnimatedVisibility(visible = isNvidia) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            NvidiaModelRouter.freeModels.forEach { preset ->
-                                val categoryText = stringResource(id = preset.category.labelRes)
-                                FilterChip(
-                                    selected = !autoModelSelection && modelName == preset.modelId,
-                                    onClick = {
-                                        modelName = preset.modelId
-                                        autoModelSelection = false
-                                    },
-                                    label = { Text("$categoryText · ${preset.shortName}", maxLines = 1) }
-                                )
-                            }
-                        }
-                    }
 
                     // Bağlantı testi sonucu
                     AnimatedVisibility(visible = uiState.connectionTestResult != null) {
@@ -497,7 +441,8 @@ fun SettingsScreen(
                         }
                         Button(
                             onClick = {
-                                onSaveServerConfig(buildDraft(), nvidiaApiKey, removeNvidiaApiKey)
+                                onSaveGeminiSettings(liveBackendUrl.trim(), liveVoiceName)
+                                onSaveServerConfig(buildDraft())
                             },
                             enabled = !uiState.isSavingServerConfig,
                             modifier = Modifier.weight(1f)

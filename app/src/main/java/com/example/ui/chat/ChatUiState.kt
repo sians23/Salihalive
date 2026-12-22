@@ -8,6 +8,8 @@ import com.example.domain.model.MessageRole
 import com.example.domain.model.ServerConfig
 import com.example.domain.model.SuggestionIconType
 import com.example.domain.model.SuggestionPrompt
+import com.example.ui.voice.GeminiLiveVoices
+import com.example.ui.voice.VoicePhase
 
 /**
  * Sohbet ekranının anlık arayüz durumu.
@@ -29,7 +31,15 @@ data class ChatUiState(
     val attachedImageUri: String? = null,
     val isGenerating: Boolean = false,
     val isThinking: Boolean = false,
-    val editingMessageId: String? = null
+    val editingMessageId: String? = null,
+    val liveBackendUrl: String = "",
+    val liveVoiceName: String = GeminiLiveVoices.DEFAULT,
+    val voicePhase: VoicePhase = VoicePhase.IDLE,
+    val voiceAudioLevel: Float = 0f,
+    val voiceLiveTranscript: String = "",
+    val voiceCaption: String = "",
+    val voiceSessionError: String? = null,
+    val voiceSessionWarning: String? = null
 )
 
 /**
@@ -136,7 +146,7 @@ object SampleChatData {
                 | Reaktif akış | `Flow<List<T>>` | `Flow<Preferences>` |
                 | İdeal örnek | Sohbet geçmişi | Tema, model, temperature |
 
-                **Özet öneri:** Sohbet geçmişini **Room** içinde, sunucu adresi ve tema ayarlarını **DataStore** içinde, gizli API anahtarlarını ise *EncryptedSharedPreferences* içinde saklayın.
+                **Özet öneri:** Sohbet geçmişini **Room** içinde, sunucu adresi ve tema ayarlarını **DataStore** içinde saklayın. Gemini API anahtarı yalnızca sunucu tarafında tutulmalı; uygulama kısa ömürlü oturum token'ı kullanmalıdır.
             """.trimIndent()
 
             lower.contains("flow") || lower.contains("kotlin") || lower.contains("kod") || lower.contains("code") -> """

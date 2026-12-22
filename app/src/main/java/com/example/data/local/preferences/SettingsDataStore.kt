@@ -3,16 +3,15 @@ package com.example.data.local.preferences
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.ApiFormat
 import com.example.domain.model.AuthType
-import com.example.domain.model.NvidiaModelRouter
 import com.example.domain.model.ServerConfig
 import com.example.domain.model.ThemeMode
+import com.example.ui.voice.GeminiLiveVoices
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -33,27 +32,28 @@ class SettingsDataStore @Inject constructor(
 ) {
     val serverConfigFlow: Flow<ServerConfig> = context.lumenDataStore.data.map { prefs ->
         val savedBaseUrl = prefs[KEY_BASE_URL]
-        val autoModel = prefs[KEY_AUTO_MODEL] ?: true
-
-        val resolvedBaseUrl = savedBaseUrl.orEmpty()
-        val resolvedAuth = if (resolvedBaseUrl.contains("integrate.api.nvidia.com", ignoreCase = true)) {
-            AuthType.BEARER_TOKEN
-        } else {
-            prefs[KEY_AUTH_TYPE]?.let { raw ->
-                runCatching { AuthType.valueOf(raw) }.getOrNull()
-            } ?: AuthType.NONE
-        }
+        val legacyNvidiaConfig = savedBaseUrl.orEmpty()
+            .contains("integrate.api.nvidia.com", ignoreCase = true)
+        val resolvedBaseUrl = if (legacyNvidiaConfig) "" else savedBaseUrl.orEmpty()
+        val savedModel = prefs[KEY_MODEL_NAME].orEmpty()
 
         ServerConfig(
             baseUrl = resolvedBaseUrl,
             apiFormat = prefs[KEY_API_FORMAT]?.let { raw ->
                 runCatching { ApiFormat.valueOf(raw) }.getOrNull()
             } ?: ApiFormat.OPENAI_COMPATIBLE,
-            authType = resolvedAuth,
+            authType = if (legacyNvidiaConfig) {
+                AuthType.NONE
+            } else {
+                prefs[KEY_AUTH_TYPE]?.let { raw ->
+                    runCatching { AuthType.valueOf(raw) }.getOrNull()
+                } ?: AuthType.NONE
+            },
             customEndpointPath = prefs[KEY_CUSTOM_ENDPOINT].orEmpty(),
             customApiKeyHeader = prefs[KEY_CUSTOM_HEADER] ?: "x-api-key",
-            modelName = prefs[KEY_MODEL_NAME]?.ifBlank { NVIDIA_DEFAULT_MODEL } ?: NVIDIA_DEFAULT_MODEL,
-            autoModelSelection = autoModel,
+            modelName = savedModel
+                .takeIf { it.isNotBlank() && !it.startsWith("nvidia/", ignoreCase = true) }
+                ?: "local-model",
             systemPrompt = prefs[KEY_SYSTEM_PROMPT] ?: ServerConfig.DEFAULT_SYSTEM_PROMPT,
             temperature = prefs[KEY_TEMPERATURE] ?: 0.7f
         )
@@ -73,9 +73,25 @@ class SettingsDataStore @Inject constructor(
         prefs[KEY_LANGUAGE_CODE] ?: "system"
     }
 
+    val liveBackendUrlFlow: Flow<String> = context.lumenDataStore.data.map { prefs ->
+        prefs[KEY_LIVE_BACKEND_URL].orEmpty()
+    }
+
+    val liveVoiceNameFlow: Flow<String> = context.lumenDataStore.data.map { prefs ->
+        prefs[KEY_LIVE_VOICE_NAME] ?: GeminiLiveVoices.DEFAULT
+    }
+
     suspend fun saveLanguageCode(code: String) {
         context.lumenDataStore.edit { prefs ->
             prefs[KEY_LANGUAGE_CODE] = code
+        }
+    }
+
+    suspend fun saveGeminiLiveSettings(backendUrl: String, voiceName: String) {
+        context.lumenDataStore.edit { prefs ->
+            prefs[KEY_LIVE_BACKEND_URL] = backendUrl.trim().trimEnd('/')
+            prefs[KEY_LIVE_VOICE_NAME] =
+                voiceName.takeIf { it in GeminiLiveVoices.names } ?: GeminiLiveVoices.DEFAULT
         }
     }
 
@@ -88,7 +104,6 @@ class SettingsDataStore @Inject constructor(
             prefs[KEY_CUSTOM_ENDPOINT] = config.customEndpointPath.trim()
             prefs[KEY_CUSTOM_HEADER] = config.customApiKeyHeader.trim().ifBlank { "x-api-key" }
             prefs[KEY_MODEL_NAME] = config.modelName.trim()
-            prefs[KEY_AUTO_MODEL] = config.autoModelSelection
             prefs[KEY_SYSTEM_PROMPT] = config.systemPrompt.trim()
             prefs[KEY_TEMPERATURE] = config.temperature.coerceIn(0f, 2f)
         }
@@ -107,19 +122,18 @@ class SettingsDataStore @Inject constructor(
     }
 
     companion object {
-        const val NVIDIA_DEFAULT_MODEL = NvidiaModelRouter.MODEL_FAST
-
         private val KEY_BASE_URL = stringPreferencesKey("base_url")
         private val KEY_API_FORMAT = stringPreferencesKey("api_format")
         private val KEY_AUTH_TYPE = stringPreferencesKey("auth_type")
         private val KEY_CUSTOM_ENDPOINT = stringPreferencesKey("custom_endpoint_path")
         private val KEY_CUSTOM_HEADER = stringPreferencesKey("custom_api_key_header")
         private val KEY_MODEL_NAME = stringPreferencesKey("model_name")
-        private val KEY_AUTO_MODEL = booleanPreferencesKey("auto_model_selection")
         private val KEY_SYSTEM_PROMPT = stringPreferencesKey("system_prompt")
         private val KEY_TEMPERATURE = floatPreferencesKey("temperature")
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
         private val KEY_LANGUAGE_CODE = stringPreferencesKey("language_code")
+        private val KEY_LIVE_BACKEND_URL = stringPreferencesKey("gemini_live_backend_url")
+        private val KEY_LIVE_VOICE_NAME = stringPreferencesKey("gemini_live_voice_name")
     }
 }

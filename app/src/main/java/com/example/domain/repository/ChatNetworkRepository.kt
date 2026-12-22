@@ -14,9 +14,7 @@ interface ChatNetworkRepository {
     suspend fun saveServerConfig(config: ServerConfig)
     fun streamChat(
         config: ServerConfig,
-        history: List<ChatMessage>,
-        maxTokens: Int? = null,
-        disableThinking: Boolean = false
+        history: List<ChatMessage>
     ): Flow<StreamEvent>
     suspend fun testConnection(config: ServerConfig): ConnectionTestResult
 }

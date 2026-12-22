@@ -4,18 +4,8 @@
     <!-- Sunucu bağlantısı ve ağ durumu kontrolü için normal (kurulum zamanı) izinler -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Sürekli dinlemeli animasyonlu sesli sohbet (Saliha Live) için çalışma zamanı izni -->
+    <!-- Gemini Live sesli görüşmesi için çalışma zamanı izni -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-
-    <!-- Android 11+ (API 30+) cihazlarda ses tanıma ve TTS servislerini güvenli şekilde görebilmek için -->
-    <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.TTS_SERVICE" />
-        </intent>
-    </queries>
 
     <application
         android:name=".LumenApplication"

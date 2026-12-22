@@ -80,11 +80,11 @@
     <string name="voice_grant_permission">İzin ver</string>
     <string name="voice_unavailable">Bu cihazda ses tanıma servisi kullanılamıyor.</string>
     <string name="voice_audio_error">Seslendirme başlatılamadı</string>
-    <string name="voice_audio_error_desc">Cihazın Türkçe metin okuma sesini ve medya ses seviyesini kontrol edin. Yanıt ekranda kalır.</string>
-    <string name="voice_retry_speech">Yanıtı tekrar seslendir</string>
+    <string name="voice_audio_error_desc">Bağlantıyı ve ses düzeyini kontrol edip yeniden deneyin.</string>
+    <string name="voice_retry_speech">Yeniden bağlan</string>
     <string name="voice_resume_listening">Dinlemeye devam et</string>
     <string name="voice_waiting_for_reply">Yanıt tamamlanınca tekrar deneyin</string>
-    <string name="voice_hint_speak">Yanıt, cihazınızın metin okuma sesiyle seslendirilir. Türkçe ses yüklü olmalıdır.</string>
+    <string name="voice_hint_speak">Türkçe konuşun; Gemini Live yanıtınızı sesli olarak iletir.</string>
     <string name="voice_mute">Mikrofonu kapat</string>
     <string name="voice_unmute">Mikrofonu aç</string>
     <string name="voice_interrupt">Sözü kes</string>
@@ -96,19 +96,9 @@
     <string name="server_sheet_title">Sunucu Bağlantısı</string>
     <string name="server_sheet_subtitle">Ücretsiz yerel sunucunuzu (Ollama, LM Studio) veya OpenAI uyumlu herhangi bir API\'yi bağlayın.</string>
     <string name="server_presets_label">Hızlı başlangıç</string>
-    <string name="server_preset_nvidia">NVIDIA NIM (Ücretsiz)</string>
     <string name="server_preset_ollama">Ollama (Yerel)</string>
     <string name="server_preset_lmstudio">LM Studio</string>
-    <string name="server_nvidia_hint">NVIDIA API anahtarını Ayarlar'da ekleyin; cihazda şifreli saklanır.</string>
-    <string name="settings_nvidia_api_key">NVIDIA API anahtarı</string>
-    <string name="settings_nvidia_api_key_hint">NVIDIA API anahtarını yapıştırın</string>
-    <string name="settings_api_key_saved">Kayıtlı anahtar bu cihazda şifrelenir. Alanı boş bırakmak kayıtlı anahtarı korur.</string>
-    <string name="settings_api_key_help">Anahtar Android Keystore kullanılarak bu cihazda şifrelenir; APK'ya paketlenmez.</string>
-    <string name="settings_remove_api_key">Kayıtlı anahtarı sil</string>
-    <string name="settings_api_key_storage_error">Güvenli anahtar deposuna erişilemiyor. Anahtar kaydedilmedi.</string>
     <string name="settings_save_error">Ayarlar kaydedilemedi. Lütfen tekrar deneyin.</string>
-    <string name="server_auto_model_title">Otomatik model seçimi</string>
-    <string name="server_auto_model_desc">Konuşmaya göre ücretsiz NVIDIA modellerinden (Hızlı, Kodlama, Derin Düşünme, Görsel, Çeviri, Yazım) en uygununu seçer.</string>
     <string name="model_cat_fast">Hızlı</string>
     <string name="model_cat_reasoning">Derin Düşünme</string>
     <string name="model_cat_coding">Kodlama</string>
@@ -153,7 +143,7 @@
     <!-- Hata Mesajları -->
     <string name="error_no_connection">Sunucuya bağlanılamadı. İnternet bağlantınızı ve sunucu adresini kontrol edin.</string>
     <string name="error_timeout">İstek zaman aşımına uğradı. Sunucu yoğun olabilir veya yanıt vermiyor.</string>
-    <string name="error_unauthorized">Yetkilendirme başarısız (401). Ayarlar'daki NVIDIA API anahtarını kontrol edin.</string>
+    <string name="error_unauthorized">Yetkilendirme başarısız (401). Sunucu ayarlarını kontrol edin.</string>
     <string name="error_rate_limited">Çok fazla istek gönderildi (429). Lütfen biraz bekleyip tekrar deneyin.</string>
     <string name="error_server">Sunucu hatası oluştu (%1$d). Lütfen daha sonra tekrar deneyin.</string>
     <string name="error_unknown">Beklenmeyen bir hata oluştu.</string>
@@ -173,6 +163,12 @@
     <!-- Aşama 6 Ayarlar -->
     <string name="settings_back">Geri</string>
     <string name="settings_section_server">Sunucu &amp; Model</string>
+    <string name="settings_section_live_voice">Gemini Live Sesli Sohbet</string>
+    <string name="settings_live_backend_hint">Gemini API anahtarı uygulamaya girilmez. Sunucu vekilini kurup adresini buraya yazın.</string>
+    <string name="settings_live_backend_url">Ses sunucusu adresi</string>
+    <string name="settings_live_backend_url_hint">https://sunucunuz.example</string>
+    <string name="settings_live_voice_label">Asistan sesi</string>
+    <string name="settings_preview_voice">Sesi dinle</string>
     <string name="settings_section_behavior">Sohbet Davranışı</string>
     <string name="settings_section_appearance">Görünüm &amp; Dil</string>
     <string name="settings_section_data">Veri Yönetimi</string>

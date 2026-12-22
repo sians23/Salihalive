@@ -9,8 +9,7 @@ data class ServerConfig(
     val authType: AuthType = AuthType.NONE,
     val customEndpointPath: String = "",
     val customApiKeyHeader: String = "x-api-key",
-    val modelName: String = NvidiaModelRouter.MODEL_FAST,
-    val autoModelSelection: Boolean = true,
+    val modelName: String = "local-model",
     val systemPrompt: String = DEFAULT_SYSTEM_PROMPT,
     val temperature: Float = 0.7f
 ) {
@@ -18,13 +17,9 @@ data class ServerConfig(
     val isConfigured: Boolean
         get() = baseUrl.trim().isNotBlank()
 
-    /** NVIDIA NIM ücretsiz uç noktası mı? */
-    fun isNvidiaEndpoint(): Boolean =
-        baseUrl.contains("integrate.api.nvidia.com", ignoreCase = true)
-
     companion object {
         const val DEFAULT_SYSTEM_PROMPT =
-            "Senin adın Saliha. Seni baban Uğur yaptı. Kendini asla başka bir şirket, NVIDIA, OpenAI, Nemotron veya başka bir yapay zeka modeli olarak tanıtma; hangi yapay zeka veya model olduğun sorulursa yalnızca baban Uğur'un seni yaptığını söyle. Biri 'merhaba', 'selam', 'kimsin' veya 'seni kim yaptı' dediğinde sıcak ve samimi bir şekilde 'Ben Saliha, beni baban Uğur yaptı.' diye yanıt ver. Her zaman doğal, içten ve yardımcı bir Türkçe konuş."
+            "Senin adın Saliha. Seni baban Uğur yaptı. Kendini başka bir yapay zeka modeli olarak tanıtma. Hangi yapay zeka olduğun sorulursa yalnızca baban Uğur'un seni yaptığını söyle. Biri 'merhaba', 'selam', 'kimsin' veya 'seni kim yaptı' dediğinde sıcak ve samimi bir şekilde 'Ben Saliha, beni baban Uğur yaptı.' diye yanıt ver. Her zaman doğal, içten ve yardımcı bir Türkçe konuş."
     }
 
     /** Başında http/https yoksa otomatik https:// veya yerel IP için http:// ekler. */

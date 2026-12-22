@@ -3,6 +3,35 @@ Tarih: 22.12.2026
 Kapsam: Android uygulamasının sesli konuşma akışı, NVIDIA NIM bağlantısı, ses efektleri,
 hata yönetimi, kullanıcı deneyimi ve mevcut test kapsamı.
 
+GÜNCELLEME — GEMINI LIVE GEÇİŞİ
+-----------------------------
+Bu raporun aşağıdaki bulguları eski NVIDIA + Android SpeechRecognizer/TextToSpeech
+mimarisine aittir; mevcut kodun güncel durumunu anlatmaz. Sesli görüşme Gemini Live
+`gemini-4-live` WebSocket akışına taşındı. NVIDIA ses/model yönlendirmesi kaldırıldı;
+normal metin sohbeti yerel veya kullanıcı tarafından yapılandırılan sunucularla
+çalışmaya devam ediyor.
+
+- Gemini API anahtarı yalnızca Node.js token sunucusunda `GEMINI_API_KEY` ortam
+  değişkeni olarak kullanılıyor. Android tek kullanımlık, kısa ömürlü ve model/ses/
+  talimat yapılandırması kısıtlanmış ephemeral token alıyor. Eski şifreli API anahtarı
+  ayar dosyası uygulama açılırken siliniyor.
+- Mikrofon sesi 16 kHz mono PCM16 little-endian; Live yanıtları 24 kHz mono PCM16
+  little-endian olarak sırayla çalınıyor. Asistan kesilince çalma kuyruğu temizleniyor;
+  Android AcousticEchoCanceler cihaz destekliyorsa etkinleştiriliyor.
+- Varsayılan ses Leda. Google belgeleri Gemini 4 Live'ın genişletilmiş ses kitaplığını
+  desteklediğini ve Leda'yı önceden tanımlı ses olarak listeliyor. Ayarlarda ses seçimi
+  ve “Sesi dinle” önizlemesi var.
+- Bağlantı kopunca yeniden bağlanma, Türkçe hata/uyarı durumu, mikrofon izni,
+  konuşma/kayıt göstergeleri ve son 10 metin mesajıyla bağlam desteği eklendi.
+- `npm test --prefix backend`: 4 test geçti. Android kaynak XML doğrulandı. Android
+  Kotlin derlemesi bu ortamda doğrulanamadı; Android SDK kurulu değil. Gerçek Gemini
+  API çağrısı ve fiziksel cihaz ses/yankı testi henüz yapılmadı.
+
+Güncel kullanım ve dağıtım adımları için [README.md](README.md) dosyasına bakın.
+Google kaynakları: [Gemini 4 Live](https://ai.google.dev/gemini-api/docs/models/gemini-4-live),
+[ses ve dil ayarları](https://ai.google.dev/gemini-api/docs/live-api/capabilities#change-voice-and-language),
+[ephemeral token](https://ai.google.dev/gemini-api/docs/ephemeral-tokens).
+
 ÖZET
 ------
 Sesli sohbetin temel akışı kodda mevcut: Android SpeechRecognizer konuşmayı yazıya

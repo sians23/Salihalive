@@ -80,11 +80,11 @@
     <string name="voice_grant_permission">Grant permission</string>
     <string name="voice_unavailable">Speech recognition is unavailable on this device.</string>
     <string name="voice_audio_error">Speech output could not start</string>
-    <string name="voice_audio_error_desc">Check that a Turkish text-to-speech voice is installed and media volume is up. The reply remains on screen.</string>
-    <string name="voice_retry_speech">Retry spoken reply</string>
+    <string name="voice_audio_error_desc">Check the connection and audio volume, then try again.</string>
+    <string name="voice_retry_speech">Reconnect</string>
     <string name="voice_resume_listening">Resume listening</string>
     <string name="voice_waiting_for_reply">Wait for the reply to finish</string>
-    <string name="voice_hint_speak">Replies use your device's text-to-speech voice. A Turkish voice must be installed.</string>
+    <string name="voice_hint_speak">Speak in Turkish; Gemini Live will answer aloud.</string>
     <string name="voice_mute">Mute microphone</string>
     <string name="voice_unmute">Unmute microphone</string>
     <string name="voice_interrupt">Interrupt</string>
@@ -96,19 +96,9 @@
     <string name="server_sheet_title">Server Connection</string>
     <string name="server_sheet_subtitle">Connect your free self-hosted server (Ollama, LM Studio) or any OpenAI-compatible API.</string>
     <string name="server_presets_label">Quick presets</string>
-    <string name="server_preset_nvidia">NVIDIA NIM (Free)</string>
     <string name="server_preset_ollama">Ollama (Local)</string>
     <string name="server_preset_lmstudio">LM Studio</string>
-    <string name="server_nvidia_hint">Add your NVIDIA API key in Settings; it is encrypted on this device.</string>
-    <string name="settings_nvidia_api_key">NVIDIA API key</string>
-    <string name="settings_nvidia_api_key_hint">Paste your NVIDIA API key</string>
-    <string name="settings_api_key_saved">A key is encrypted on this device. Leave this field empty to keep it.</string>
-    <string name="settings_api_key_help">The key is encrypted on this device with Android Keystore and is not packaged into the APK.</string>
-    <string name="settings_remove_api_key">Remove saved key</string>
-    <string name="settings_api_key_storage_error">Secure key storage is unavailable. The key was not saved.</string>
     <string name="settings_save_error">Settings could not be saved. Please try again.</string>
-    <string name="server_auto_model_title">Auto model selection</string>
-    <string name="server_auto_model_desc">Picks the best free NVIDIA model per message (Fast, Coding, Reasoning, Vision, Translate, Writing).</string>
     <string name="model_cat_fast">Fast</string>
     <string name="model_cat_reasoning">Reasoning</string>
     <string name="model_cat_coding">Coding</string>
@@ -153,7 +143,7 @@
     <!-- Error Messages -->
     <string name="error_no_connection">Unable to reach the server. Check your connection and server URL.</string>
     <string name="error_timeout">Request timed out. The server may be busy or unresponsive.</string>
-    <string name="error_unauthorized">Authorization failed (401). Please check the NVIDIA API key in Settings.</string>
+    <string name="error_unauthorized">Authorization failed (401). Check the server settings.</string>
     <string name="error_rate_limited">Too many requests (429). Please wait a moment and try again.</string>
     <string name="error_server">Server error occurred (%1$d). Please try again later.</string>
     <string name="error_unknown">An unexpected error occurred.</string>
@@ -173,6 +163,12 @@
     <!-- Stage 6 Settings -->
     <string name="settings_back">Back</string>
     <string name="settings_section_server">Server &amp; Model</string>
+    <string name="settings_section_live_voice">Gemini Live Voice Chat</string>
+    <string name="settings_live_backend_hint">Do not put the Gemini API key in the app. Deploy the token proxy and enter its URL here.</string>
+    <string name="settings_live_backend_url">Voice server URL</string>
+    <string name="settings_live_backend_url_hint">https://your-server.example</string>
+    <string name="settings_live_voice_label">Assistant voice</string>
+    <string name="settings_preview_voice">Listen to voice</string>
     <string name="settings_section_behavior">Chat Behavior</string>
     <string name="settings_section_appearance">Appearance &amp; Language</string>
     <string name="settings_section_data">Data Management</string>
