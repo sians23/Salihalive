@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -96,7 +97,7 @@ fun SettingsRoute(
 }
 
 /**
- * Sunucu/model ayarları (API anahtarı girişi olmadan), sistem istemi, sıcaklık,
+ * Sunucu/model ayarları, şifreli API anahtarı, sistem istemi, sıcaklık,
  * tema, yazı boyutu, dil ve geçmiş temizleme ekranı.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,7 +105,7 @@ fun SettingsRoute(
 fun SettingsScreen(
     uiState: SettingsUiState,
     onBack: () -> Unit,
-    onSaveServerConfig: (ServerConfig) -> Unit,
+    onSaveServerConfig: (ServerConfig, String, Boolean) -> Unit,
     onTestConnection: (ServerConfig) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onFontScaleChange: (Float) -> Unit,
@@ -115,6 +116,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val savedMsg = stringResource(id = R.string.server_saved_toast)
+    val saveErrorMsg = stringResource(id = R.string.settings_save_error)
     val clearedMsg = stringResource(id = R.string.settings_history_cleared)
 
     var baseUrl by remember { mutableStateOf(uiState.serverConfig.baseUrl) }
@@ -123,9 +125,23 @@ fun SettingsScreen(
     var modelName by remember { mutableStateOf(uiState.serverConfig.modelName) }
     var autoModelSelection by remember { mutableStateOf(uiState.serverConfig.autoModelSelection) }
     var systemPrompt by remember { mutableStateOf(uiState.serverConfig.systemPrompt) }
+    var nvidiaApiKey by remember { mutableStateOf("") }
+    var removeNvidiaApiKey by remember { mutableStateOf(false) }
     var temperature by remember { mutableFloatStateOf(uiState.serverConfig.temperature) }
     var initializedFromStore by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.saveEventId) {
+        if (uiState.saveEventId > 0) {
+            if (uiState.saveSucceeded == true) {
+                nvidiaApiKey = ""
+                removeNvidiaApiKey = false
+            }
+            snackbarHostState.showSnackbar(
+                if (uiState.saveSucceeded == true) savedMsg else saveErrorMsg
+            )
+        }
+    }
 
     LaunchedEffect(uiState.isLoaded) {
         if (uiState.isLoaded && !initializedFromStore) {
@@ -192,12 +208,19 @@ fun SettingsScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            onSaveServerConfig(buildDraft())
-                            scope.launch { snackbarHostState.showSnackbar(savedMsg) }
+                            onSaveServerConfig(buildDraft(), nvidiaApiKey, removeNvidiaApiKey)
                         },
+                        enabled = !uiState.isSavingServerConfig,
                         modifier = Modifier.testTag("settings_save_button")
                     ) {
-                        Text(stringResource(id = R.string.action_save))
+                        if (uiState.isSavingServerConfig) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else {
+                            Text(stringResource(id = R.string.action_save))
+                        }
                     }
                 }
             )
@@ -327,6 +350,49 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            OutlinedTextField(
+                                value = nvidiaApiKey,
+                                onValueChange = {
+                                    nvidiaApiKey = it
+                                    removeNvidiaApiKey = false
+                                },
+                                label = { Text(stringResource(id = R.string.settings_nvidia_api_key)) },
+                                placeholder = { Text(stringResource(id = R.string.settings_nvidia_api_key_hint)) },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_nvidia_api_key")
+                            )
+                            Text(
+                                text = stringResource(
+                                    id = if (uiState.hasNvidiaApiKey && !removeNvidiaApiKey) {
+                                        R.string.settings_api_key_saved
+                                    } else {
+                                        R.string.settings_api_key_help
+                                    }
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (uiState.hasNvidiaApiKey && !removeNvidiaApiKey) {
+                                TextButton(
+                                    onClick = {
+                                        nvidiaApiKey = ""
+                                        removeNvidiaApiKey = true
+                                    }
+                                ) {
+                                    Text(stringResource(id = R.string.settings_remove_api_key))
+                                }
+                            }
+                            if (uiState.apiKeyStorageUnavailable) {
+                                Text(
+                                    text = stringResource(id = R.string.settings_api_key_storage_error),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
                         }
                     }
 
@@ -431,12 +497,19 @@ fun SettingsScreen(
                         }
                         Button(
                             onClick = {
-                                onSaveServerConfig(buildDraft())
-                                scope.launch { snackbarHostState.showSnackbar(savedMsg) }
+                                onSaveServerConfig(buildDraft(), nvidiaApiKey, removeNvidiaApiKey)
                             },
+                            enabled = !uiState.isSavingServerConfig,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(stringResource(id = R.string.action_save))
+                            if (uiState.isSavingServerConfig) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Text(stringResource(id = R.string.action_save))
+                            }
                         }
                     }
                 }

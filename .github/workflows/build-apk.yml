@@ -2,19 +2,21 @@ name: Build Saliha AI APK
 
 on:
   push:
-    branches: [ main, master ]
   pull_request:
-    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
-    name: Assemble Debug APK
+    name: Test and build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -26,81 +28,43 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Configure Android SDK & accept licenses
-        run: |
-          set +o pipefail
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
-          SDKMANAGER="$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort -V | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(command -v sdkmanager || true)"
-          fi
-          if [ -n "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" "platform-tools" || true
-            "$SDKMANAGER" "platforms;android-37.0" || "$SDKMANAGER" "platforms;android-37" || true
-          else
-            echo "Warning: sdkmanager not found in $SDK_DIR; relying on preinstalled SDK."
-          fi
-
-      - name: Restore debug.keystore for Gradle signingConfig
-        run: |
-          if [ -f "debug.keystore.base64" ] && [ -s "debug.keystore.base64" ]; then
-            echo "Decoding debug.keystore from debug.keystore.base64..."
-            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore || rm -f debug.keystore
-          fi
-          if [ ! -s "debug.keystore" ]; then
-            echo "Generating fallback debug.keystore with keytool..."
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          ls -lh debug.keystore
-
-      - name: Prepare .env for Secrets Gradle Plugin
-        env:
-          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-        run: |
-          if [ -f ".env.example" ]; then
-            cp .env.example .env
-          else
-            touch .env
-          fi
-          if [ -n "$NVIDIA_API_KEY" ]; then
-            sed -i '/^NVIDIA_API_KEY=/d' .env
-            printf "NVIDIA_API_KEY=%s\n" "$NVIDIA_API_KEY" >> .env
-            echo "Injected NVIDIA_API_KEY from GitHub Secrets."
-          fi
-
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
-
-      - name: Setup Gradle caching
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
         with:
-          cache-read-only: false
+          packages: |
+            platform-tools
+            platforms;android-37
+          accept-android-sdk-licenses: true
 
-      - name: Build Debug APK
+      - name: Generate debug signing key
         run: |
-          ./gradlew :app:assembleDebug \
-            --stacktrace \
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Run unit tests and assemble APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug \
             --no-daemon \
-            --no-configuration-cache \
+            --stacktrace \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
-      - name: Write APK summary
+      - name: Write build summary
         run: |
-          echo "### Saliha AI APK Ready" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Saliha AI debug APK ready" >> "$GITHUB_STEP_SUMMARY"
           ls -lh app/build/outputs/apk/debug/*.apk >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload Debug APK artifact
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Saliha-AI-debug-apk

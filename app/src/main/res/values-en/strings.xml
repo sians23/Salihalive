@@ -69,6 +69,7 @@
 
     <!-- Animated Voice Chat (Saliha Live) -->
     <string name="voice_live_title">Saliha Live</string>
+    <string name="voice_demo_mode">Demo</string>
     <string name="voice_phase_listening">Listening…</string>
     <string name="voice_phase_thinking">Thinking…</string>
     <string name="voice_phase_speaking">Speaking…</string>
@@ -78,7 +79,12 @@
     <string name="voice_phase_permission_desc">Please allow microphone access to use continuous animated voice chat.</string>
     <string name="voice_grant_permission">Grant permission</string>
     <string name="voice_unavailable">Speech recognition is unavailable on this device.</string>
-    <string name="voice_hint_speak">When you finish speaking, replies are read aloud and listening resumes automatically.</string>
+    <string name="voice_audio_error">Speech output could not start</string>
+    <string name="voice_audio_error_desc">Check that a Turkish text-to-speech voice is installed and media volume is up. The reply remains on screen.</string>
+    <string name="voice_retry_speech">Retry spoken reply</string>
+    <string name="voice_resume_listening">Resume listening</string>
+    <string name="voice_waiting_for_reply">Wait for the reply to finish</string>
+    <string name="voice_hint_speak">Replies use your device's text-to-speech voice. A Turkish voice must be installed.</string>
     <string name="voice_mute">Mute microphone</string>
     <string name="voice_unmute">Unmute microphone</string>
     <string name="voice_interrupt">Interrupt</string>
@@ -93,7 +99,14 @@
     <string name="server_preset_nvidia">NVIDIA NIM (Free)</string>
     <string name="server_preset_ollama">Ollama (Local)</string>
     <string name="server_preset_lmstudio">LM Studio</string>
-    <string name="server_nvidia_hint">API key is loaded automatically from AI Studio Secrets (NVIDIA_API_KEY).</string>
+    <string name="server_nvidia_hint">Add your NVIDIA API key in Settings; it is encrypted on this device.</string>
+    <string name="settings_nvidia_api_key">NVIDIA API key</string>
+    <string name="settings_nvidia_api_key_hint">Paste your NVIDIA API key</string>
+    <string name="settings_api_key_saved">A key is encrypted on this device. Leave this field empty to keep it.</string>
+    <string name="settings_api_key_help">The key is encrypted on this device with Android Keystore and is not packaged into the APK.</string>
+    <string name="settings_remove_api_key">Remove saved key</string>
+    <string name="settings_api_key_storage_error">Secure key storage is unavailable. The key was not saved.</string>
+    <string name="settings_save_error">Settings could not be saved. Please try again.</string>
     <string name="server_auto_model_title">Auto model selection</string>
     <string name="server_auto_model_desc">Picks the best free NVIDIA model per message (Fast, Coding, Reasoning, Vision, Translate, Writing).</string>
     <string name="model_cat_fast">Fast</string>
@@ -140,7 +153,7 @@
     <!-- Error Messages -->
     <string name="error_no_connection">Unable to reach the server. Check your connection and server URL.</string>
     <string name="error_timeout">Request timed out. The server may be busy or unresponsive.</string>
-    <string name="error_unauthorized">Authorization failed (401). Please check NVIDIA_API_KEY in AI Studio Secrets.</string>
+    <string name="error_unauthorized">Authorization failed (401). Please check the NVIDIA API key in Settings.</string>
     <string name="error_rate_limited">Too many requests (429). Please wait a moment and try again.</string>
     <string name="error_server">Server error occurred (%1$d). Please try again later.</string>
     <string name="error_unknown">An unexpected error occurred.</string>

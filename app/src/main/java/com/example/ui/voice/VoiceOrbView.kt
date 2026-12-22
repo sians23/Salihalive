@@ -30,8 +30,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Ses genliğine (audioLevel) ve aktif Saliha Live fazına tepki veren
- * çok katmanlı sıvı ışık küresi animasyonu.
+ * Dinleme sırasında mikrofon seviyesine, diğer durumlarda etkin sesli sohbet fazına
+ * tepki veren çok katmanlı sıvı ışık küresi animasyonu.
  */
 @Composable
 fun VoiceOrbView(
@@ -58,9 +58,10 @@ fun VoiceOrbView(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (phase) {
-                    VoicePhase.THINKING -> 1600
-                    VoicePhase.SPEAKING -> 1900
-                    else -> 2800
+                    VoicePhase.LISTENING -> 1800
+                    VoicePhase.THINKING -> 1400
+                    VoicePhase.SPEAKING -> 900
+                    else -> 2600
                 },
                 easing = LinearEasing
             ),
@@ -73,7 +74,15 @@ fun VoiceOrbView(
         initialValue = 0.94f,
         targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = FastOutSlowInEasing),
+            animation = tween(
+                durationMillis = when (phase) {
+                    VoicePhase.SPEAKING -> 850
+                    VoicePhase.LISTENING -> 1400
+                    VoicePhase.THINKING -> 1700
+                    else -> 2400
+                },
+                easing = FastOutSlowInEasing
+            ),
             repeatMode = RepeatMode.Reverse
         ),
         label = "orb_breath"
@@ -83,14 +92,23 @@ fun VoiceOrbView(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
+            animation = tween(
+                durationMillis = when (phase) {
+                    VoicePhase.SPEAKING -> 1200
+                    VoicePhase.LISTENING -> 1700
+                    VoicePhase.THINKING -> 2100
+                    else -> 2800
+                },
+                easing = LinearEasing
+            ),
             repeatMode = RepeatMode.Restart
         ),
         label = "orb_ring"
     )
 
     val isMutedOrIdle = phase == VoicePhase.MUTED || phase == VoicePhase.IDLE ||
-        phase == VoicePhase.PERMISSION_DENIED || phase == VoicePhase.UNAVAILABLE
+        phase == VoicePhase.PERMISSION_DENIED || phase == VoicePhase.UNAVAILABLE ||
+        phase == VoicePhase.AUDIO_ERROR
 
     val palette = when (phase) {
         VoicePhase.SPEAKING -> listOf(LumenPink, LumenViolet, LumenBlue)
@@ -106,15 +124,30 @@ fun VoiceOrbView(
         val dynamicBoost = if (isMutedOrIdle) 0f else smoothedLevel * baseRadius * 0.28f
 
         if (!isMutedOrIdle) {
-            repeat(2) { ringIndex ->
-                val progress = (ringExpand + ringIndex * 0.5f) % 1f
-                val ringRadius = baseRadius * (1.15f + progress * 0.72f) + dynamicBoost * 0.5f
-                val alpha = (1f - progress) * (0.28f + smoothedLevel * 0.2f)
+            repeat(3) { ringIndex ->
+                val progress = (ringExpand + ringIndex / 3f) % 1f
+                val ringRadius = baseRadius * (1.1f + progress * 0.9f) + dynamicBoost * 0.5f
+                val alpha = (1f - progress) * (0.3f + smoothedLevel * 0.22f)
                 drawCircle(
                     color = palette[ringIndex % palette.size].copy(alpha = alpha),
                     radius = ringRadius,
                     center = Offset(cx, cy),
                     style = Stroke(width = 2.5.dp.toPx())
+                )
+            }
+
+            repeat(3) { particleIndex ->
+                val particleOffset = particleIndex.toFloat()
+                val angle = wavePhase + particleOffset * (2f * PI.toFloat() / 3f)
+                val orbitRadius = baseRadius *
+                    (1.55f + 0.08f * sin(wavePhase * 1.5f + particleOffset))
+                drawCircle(
+                    color = palette[particleIndex].copy(alpha = 0.72f),
+                    radius = (2.5f + smoothedLevel * 1.5f).dp.toPx(),
+                    center = Offset(
+                        x = cx + cos(angle) * orbitRadius,
+                        y = cy + sin(angle) * orbitRadius
+                    )
                 )
             }
         }

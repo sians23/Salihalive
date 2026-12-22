@@ -1,0 +1,333 @@
+SALIHA LIVE — DETAYLI EKSİK ANALİZİ
+Tarih: 22.12.2026
+Kapsam: Android uygulamasının sesli konuşma akışı, NVIDIA NIM bağlantısı, ses efektleri,
+hata yönetimi, kullanıcı deneyimi ve mevcut test kapsamı.
+
+ÖZET
+------
+Sesli sohbetin temel akışı kodda mevcut: Android SpeechRecognizer konuşmayı yazıya
+çeviriyor, metin NVIDIA'nın OpenAI uyumlu sohbet uç noktasına gönderiliyor ve yanıt
+Android TextToSpeech ile okutuluyor. Ancak NVIDIA'dan ses üretilmiyor. Dolayısıyla
+uygulamanın mevcut mimarisi, NVIDIA sesli asistanı değil; NVIDIA metin modeli ile
+cihazdaki Android konuşma tanıma ve seslendirme servislerinin birleşimidir.
+
+Kullanıcının "AI konuşurken ses gelmiyor" sorununu açıklayabilecek önemli bir hata
+durumu da var: TTS başlatılamazsa bu aynı oturumda tekrar denenmiyor. TTS motoru
+başarısız olsa veya seslendirme hata verse bile hata arayüzde açıkça gösterilmiyor.
+Bu nedenle arayüz yanıtı seslendiriyor izlenimi verebilirken konuşma sessiz kalabilir.
+
+Ses animasyonları görsel olarak üretiliyor; konuşma sırasında gösterilen ses seviyesi
+gerçek hoparlör çıkışından ölçülmüyor. Uygulamada NVIDIA Riva/TTS, ses akışı çalma
+bileşeni, ses efekti dosyaları veya ses çıkışını ölçen bir oynatıcı bulunmuyor.
+
+KANITLANAN İSTEK/YANIT AKIŞI
+---------------------------
+1. Mikrofon izni Manifest'te tanımlı; konuşma Android SpeechRecognizer ile
+   tanınıyor. Dil "tr-TR" olarak sabitlenmiş.
+2. Tanınan son metin ChatScreen üzerinden ChatViewModel.onSendMessage metoduna
+   gönderiliyor.
+3. NVIDIA yapılandırılmışsa ChatViewModel sesli mod için kısa metin yanıtı
+   istiyor (maxTokens=180, son 6 mesaj); istek AiStreamingClient üzerinden
+   OpenAI uyumlu /v1/chat/completions akışına gidiyor.
+4. Gelen metin cümlelere ayrılıyor; VoiceSessionManager.enqueueSentence ile
+   Android TextToSpeech.speak çağrılıyor.
+5. Yani ağdan gelen yanıt ses verisi değil, metin. Ses üretimi ve kullanılabilirliği
+   cihazın varsayılan TTS sağlayıcısına, Türkçe ses verisine ve Android servisine bağlı.
+
+ÖNCELİKLİ BULGULAR
+------------------
+
+[P1 — Beklenen işlev eksik] NVIDIA yanıtı ses olarak üretilmiyor
+Kanıt: app/src/main/java/com/example/ui/voice/VoiceSessionManager.kt
+       (TextToSpeech kullanımı); app/src/main/java/com/example/data/remote/sse/
+       AiStreamingClient.kt (yalnızca sohbet metni/SSE token akışı).
+
+Mevcut tasarımda NVIDIA API'sinden audio/PCM/MP3 yanıtı alınmıyor. TTS cihazdaki
+Android motorunda çalıştığından cihazlar arasında sesin tonu, Türkçe telaffuz,
+çevrimdışı çalışma ve ses verisinin kurulu olup olmaması değişebilir. Kullanıcı
+NVIDIA anahtarı tanımlı olsa bile bu anahtar seslendirmeyi sağlamaz.
+
+Öneri: Ürün gereksinimi önce netleştirilmeli:
+- Amaç cihazın Türkçe sesini kullanmaksa bunu açıkça "Cihaz sesi" olarak tanıtın,
+  motor/dil kullanılabilirliğini başlangıçta kontrol edin ve çalışmadığında
+  kullanıcıya ses motorunu kurma/değiştirme adımını gösterin.
+- Amaç NVIDIA tarafından üretilen doğal ses ise sohbet endpoint'inden ayrı bir
+  konuşma sentezi (TTS) servisi ve dönen ses biçimini çalacak bir ses oynatım hattı
+  gerekir. Seçilecek servisin kullanılabilirliği ve ücretsiz kullanım sınırları
+  ayrıca doğrulanmalı; yalnızca mevcut chat/completions çağrısıyla bu sağlanamaz.
+
+[P1 — Sessiz kalma / kalıcı takılma] TTS başlatma hatası oturum içinde kurtarılamıyor
+Kanıt: VoiceSessionManager.ensureTtsInitialized, configureTtsSafely ve
+       enqueueSentence/markReplyStreamComplete (yaklaşık 63-158, 433-510).
+
+TTS başlatma denemesi `isTtsInitStarted` değerini kalıcı olarak true yapıyor.
+Başlatma callback'i başarısız olduğunda veya yapılandırma exception verdiğinde
+bu bayrak sıfırlanmıyor; bu nedenle sonraki `warmUp()` çağrısı yeni bir başlatma
+denemiyor. Cümleler TTS hazır değilken kuyruğa giriyor. Başlatma başarısızsa kuyruk
+boşalmayabilir; akış tamamlandığında `markReplyStreamComplete` kuyruğun boş olmasını
+beklediği için uygulama SPEAKING durumunda da kalabilir.
+
+Öneri: TTS durumunu READY/INITIALIZING/UNAVAILABLE gibi açık bir durum olarak
+yönetin. Başlatma başarısızlığında sınırlı ve görünür bir yeniden deneme/fallback
+uygulayın; kurtarılamazsa bekleyen cümleleri sonlandırıp kullanıcıya "Ses motoru
+başlatılamadı" bildirimi verin. Sonsuz büyüyebilen sessiz kuyruk yerine sınır ve
+iptal davranışı tanımlayın.
+
+[P1 — Seslendirme hatası kullanıcıdan gizleniyor]
+Kanıt: VoiceSessionManager.configureTtsSafely içindeki UtteranceProgressListener,
+       handleUtteranceError ve ChatScreen.onSpeakingFinished (yaklaşık 115-180,
+       234-241).
+
+TTS utterance hataları loglanıyor; bir defalık varsayılan sesle tekrar deneniyor.
+Tekrar başarısız olursa akış tamamlanmış gibi `onSpeakingFinished` çağrısı yapılabiliyor
+ve ChatScreen tekrar dinleme durumuna geçiyor. Ekranda TTS hatasını açıklayan bir
+durum yok. Ayrıca fallback denemesinin başarıya ulaştığını kullanıcıya bildiren bir
+geri bildirim de bulunmuyor. Bu, "yanıt geldi ama ses çıkmadı" belirtisiyle uyumlu.
+
+Öneri: Başarılı playback başlangıcını ve başarısız playback'i ayırın. TTS
+`onError`/başlatma hatalarını UI durumuna aktarın; sessizce LISTENING'e dönmek
+yerine hata mesajı, tekrar dene ve metin yanıtını göster seçenekleri sunun.
+
+[P1 — NVIDIA API anahtarı APK içinde bulunabilir]
+Kanıt: ChatNetworkRepositoryImpl.resolveApiKey, SettingsDataStore.envNvidiaKey ve
+       app/build.gradle.kts içinde NVIDIA_API_KEY'in BuildConfig üretiminde kullanımı.
+
+API anahtarı Android istemcisinde BuildConfig üzerinden okunuyor. Bu değer
+uygulama paketine dahil edilirse, release APK'dan tersine mühendislikle alınabilir;
+minification kapalı olması koruma sağlamaz. .env/AI Studio Secrets kullanılması,
+anahtar APK'ya gömüldüğünde onu son kullanıcıdan saklamaz. Bu bulgu sesin gelmeme
+nedeni değildir, ancak uygulamayı dağıtmadan önce çözülmesi gereken bir risktir.
+
+Öneri: NVIDIA anahtarını sunucu tarafında tutan küçük bir proxy/backend kullanın;
+uygulamaya kısıtlı ve kısa ömürlü erişim sağlayın. Daha önce dağıtılmış gerçek
+anahtar varsa yenileyin. SecureKeyStore sınıfı olsa da mevcut NVIDIA akışında
+BuildConfig anahtarını gizlemez.
+
+[P2 — Konuşma animasyonu gerçek hoparlör sesini yansıtmıyor]
+Kanıt: ChatScreen'de SPEAKING fazında 70 ms aralıkla sinüs tabanlı `voiceAudioLevel`
+       üretilmesi (yaklaşık 267-275); VoiceOrbView'in bu değeri animasyonda kullanması.
+
+Dinleme sırasında audioLevel SpeechRecognizer RMS değerinden geliyor; konuşma
+sırasında ise yapay bir dalga hesaplanıyor. Dolayısıyla küre, gerçek TTS çıkışı
+başlamasa veya ses kısık olsa bile hareket edebilir. Kürenin görsel efektleri var,
+ama oynatılan sesi izleyen bir seviye ölçümü veya gerçek ses dalga biçimi değil.
+Projede ayrı ses efektleri (SFX) ya da bu amaçla kullanılan audio asset'leri yok.
+
+Öneri: Cihaz TTS'i korunacaksa animasyonu gerçek playback olaylarına ve cümle
+ilerlemesine bağlayın; sahte genlik hissi vermemek için bu durumu "konuşma
+animasyonu" olarak tasarlayın. PCM üreten bir TTS/oynatıcıya geçilirse ses
+genliğini gerçekten ölçüp küreye aktarın.
+
+[P2 — Konuşma tanıma servisinin davranışı uygulama kontrolünde değil]
+Kanıt: VoiceSessionManager.ensureRecognizer/startListening ve RecognizerIntent
+       ayarları (yaklaşık 278-410); AndroidManifest.xml.
+
+SpeechRecognizer Android'in cihazdaki varsayılan tanıma servisini kullanıyor;
+NVIDIA'ya ses gönderilmiyor. Servis ve Türkçe tanıma desteği cihaz/OS/kurulu
+servise bağlı. Otomatik konuşma sonu için 450/600 ms sessizlik değerleri oldukça
+kısa ayarlanmış; kullanıcı kısa duraklayınca tanıma servisi erken sonuç verip
+isteği gönderebilir. Hata durumlarında genel bir tekrar dinleme davranışı var,
+fakat hangi tanıma hatasının oluştuğu kullanıcıya açıklanmıyor.
+
+Öneri: Cihazlarda gerçek konuşma ve doğal duraklamalarla eşikleri test edin;
+gerekirse ayarlanabilir hale getirin. Tanıma servisi yok, dil desteklenmiyor,
+izin reddedildi ve ağ/servis hatası durumlarını farklı ve anlaşılır gösterin.
+
+[P2 — Sesli deneyimde kontrol ve durum eksikleri]
+- TTS sesi, hızı, tonu veya sağlayıcısı için uygulama içi ayar yok; değerler sabit.
+- TTS motorunun Türkçe sesi yoksa sistem diline düşülüyor; bu durumda yanıt
+  Türkçe olsa bile doğal Türkçe ses garantisi yok.
+- Sesli mod, akış yanıtını kısa tutmak için 180 token sınırı ve son 6 mesaj bağlamı
+  kullanıyor. Gecikme için makul olabilir, ancak uzun sorularda yanıtın eksik
+  kesilmesine yol açabilir.
+- Sesli yanıt başlarken mikrofon dinlemesi durduruluyor ve bitince yeniden başlıyor;
+  bu half-duplex davranış. Kullanıcı AI konuşurken araya giremez; arayüzde kesme
+  kontrolü var, fakat gerçek zamanlı çift yönlü/interruptible konuşma yok.
+
+Öneri: Önce temel sesin cihazlarda güvenilir olduğundan emin olun; sonra ses seçimi,
+hız/ton, otomatik tekrar dinleme, konuşmayı kesme ve transkript kontrollerini
+kullanıcı beklentisine göre belirleyin.
+
+[P2 — Demo modundaki cevap gerçek AI cevabı değil]
+Kanıt: ChatViewModel.buildLiveDemoResponse ve yapılandırılmamış sunucu durumunda
+       startSimulatedStream kullanılması (yaklaşık 293-301, 590-624).
+
+NVIDIA sunucusu yapılandırılmadığında canlı ses ekranı yine yanıt üretebilir; bu
+yanıt sabit demo metnidir. Üst düzey uygulama durumu demo/çevrimiçi olarak
+gösterilse de sesli akışta demo yanıtının gerçek AI yanıtından görsel olarak
+ayırt edilmesi gerekir; aksi halde kullanıcı ses/NVIDIA bağlantısını yanlış
+değerlendirebilir.
+
+[P2 — Sesli işlevleri doğrulayan test yok]
+Kanıt: app/src/test altında yalnızca örnek toplama testi ve uygulama adı kaynağı
+       testi var; VoiceSessionManager, cümle bölme, ses durumu veya NVIDIA canlı
+       akışı için test bulunmuyor.
+
+Öneri: Asgari olarak cümle bölme/Markdown temizleme için birim testleri; TTS
+başlatma başarısızlığı, hata sonrası kurtarma, kuyruk boşaltma, kullanıcı kesmesi
+ve yeniden dinleme için durum testleri ekleyin. Gerçek cihaz testlerinde farklı
+Android TTS motorları, Türkçe ses paketi olmayan cihaz, medya sesi 0, Bluetooth
+kulaklık, izin reddi, uçak modu, uygulama arka plana geçmesi ve 429/401 yanıtı
+kontrol edilmeli.
+
+ÖNERİLEN DÜZELTME SIRASI
+-----------------------
+1. Ürün kararını verin: yerel Android TTS mi, yoksa ayrı bir uzaktan TTS/ses
+   üretimi mi? Mevcut NVIDIA chat API'si yalnızca metin üretiyor.
+2. TTS başlatma/okutma hatalarını kullanıcıya görünür yapın; başarısız başlatma
+   sonrası yeniden deneme ve bekleyen cümleleri temizleme davranışını düzeltin.
+3. Sesli modda metin yanıtı ile gerçek playback durumunu ayırın. SPEAKING durumuna
+   yalnızca gerçek utterance başlangıcında geçin; başarısızlıkta hata gösterin.
+4. Konuşma küresi animasyonunu gerçek playback olayına veya gerçek ses ölçümüne
+   bağlayın; yapay RMS değerini gerçek ses seviyesi gibi sunmayın.
+5. Release dağıtımı öncesinde NVIDIA anahtarını istemci paketinden çıkarıp backend
+   üzerinden güvenli çağrı akışına geçin.
+6. Yukarıdaki cihaz ve birim testlerini ekleyip farklı TTS sağlayıcılarında
+   doğrulayın.
+
+ÜCRETSİZ ÖNCELİKLİ ÇÖZÜM PLANI
+------------------------------
+En az maliyetli ilk sürüm için yeni bir ücretli ses API'si eklemek yerine Android'in
+cihazdaki mevcut TTS motorunu kullanmaya devam edin. Bu yaklaşım NVIDIA'dan doğal
+ses üretmez; fakat yeni bir servis faturası oluşturmaz. Her cihazda aynı sesin veya
+çevrimdışı tanımanın garanti olmadığını kullanıcıya açıkça belirtin.
+
+1. Önce ses çıkmama problemini teşhis edilebilir yapın (yeni servis gerekmez)
+- Ayarlar ekranına cihazın TTS motorunu, seçili dili ve Türkçe sesin mevcut olup
+  olmadığını gösteren bir "Ses testi" ekleyin. Android'in metinden sese ayarlarına
+  yönlendirme sunun; kullanıcıya medya ses seviyesini de kontrol ettirin.
+- TTS hazırlık durumunu ve hata nedenini VoiceChatOverlay'de gösterin. TTS
+  `onStart` gelmeden AI'ı "Konuşuyor" olarak göstermeyin.
+- Başlatma veya utterance hatasında en fazla bir kontrollü yeniden deneme yapın.
+  Başarısızlıkta TTS kuyruğunu temizleyin, SPEAKING durumundan çıkın ve metin
+  yanıtını ekranda bırakın. Logcat'e hata kodunu yazın, API anahtarı veya mesaj
+  içeriği yazmayın.
+- Başlatma başarısızlığında init bayrağını/durumu düzeltip yeniden denemeye izin
+  verin; aynı oturumda her yeni cümle için yeni servis oluşturmayın.
+- Türkçe ses yoksa yalnızca sistem diline sessizce düşmek yerine Türkçe sesin
+  indirilebilir/kurulabilir olmadığını bildirin. Kullanıcı isterse sistem sesini
+  denesin.
+
+2. Ücretsiz ve cihaz içi ses seçeneğini doğru tanımlayın
+- İlk sürümde mevcut Android TextToSpeech'i "Cihazın Türkçe sesi" olarak adlandırın.
+  Bu, AI'ın NVIDIA'dan ses aldığı izlenimini ortadan kaldırır.
+- Konuşma tanımada Android'in varsayılan servisini kullanabilirsiniz; servis
+  sağlayıcısına göre internet gerekebilir. Uygulamada servis bulunurluğunu ve
+  Türkçe desteğini kontrol edin, çevrimdışı olduğunu varsaymayın.
+- Android 13 ve üzeri cihazlarda on-device tanıma API'si kullanılabilirlik
+  kontrolüyle denenebilir; destek yoksa sistem tanıma servisine geri dönün.
+  Bu seçenek her cihazda/kurulu dil paketinde mevcut değildir ve minSdk 26 olan
+  uygulamada sürüm kontrolü gerekir.
+- Konuşma sonu sessizlik süresini cihaz testleriyle ayarlayın. Mevcut 450/600 ms
+  değerleri kısa duraklamaları erken bitirebilir; başlangıç için yaklaşık
+  1,0–1,5 saniyeyi deneyip gerçek kullanıcı konuşmalarıyla doğrulayın. Bu değer
+  önerilen test aralığıdır, tüm diller/cihazlar için evrensel doğru değildir.
+
+3. NVIDIA metin yanıtını ücretsiz kota içinde daha güvenilir kullanın
+- NVIDIA NIM'i yalnızca metin modeli olarak ele alın. Ücretsiz kullanım sınırı,
+  model erişimi ve isimleri zamanla değişebileceğinden sabit model listesini
+  hesapta `/v1/models` ile doğrulayın; kullanılamayan model için kullanıcıya
+  anlaşılır hata veya mevcut hızlı modele kontrollü geçiş verin.
+- 401, 429 ve servis hatalarını ayrı gösterin. 429'da otomatik sık istek
+  tekrarlamayın; bekleme ve kullanıcı tarafından tekrar deneme sunun.
+- Sesli modun 180 token sınırını kısa yanıt hedefi olarak koruyabilirsiniz; yanıt
+  kesilirse sınırı/istem metnini gözden geçirin. Sınırı körlemesine artırmak
+  gecikmeyi ve ücretsiz kota tüketimini artırabilir.
+- Bu akışta TTS için NVIDIA API çağrısı bulunmadığını ayarlar ve sesli mod
+  arayüzünde açıkça yazın. Ücretsiz NVIDIA metin kotası, ücretsiz ses sentezi
+  hakkı anlamına gelmez; yeni bir ses servisine geçmeden önce güncel fiyat ve
+  ücretsiz kota ayrıca doğrulanmalıdır.
+
+4. Efektleri ücretsiz şekilde daha dürüst ve akıcı yapın
+- Harici ses dosyası/API kullanmadan küre animasyonunu TTS `onStart`, `onDone`
+  ve `onStop` olaylarıyla eşleştirin. Cümle oynarken yumuşak pulse, beklemede
+  sakin idle animasyonu kullanın.
+- Android TextToSpeech gerçek çalınan PCM dalga biçimini sağlamadığından, mevcut
+  sahte RMS dalgasını "gerçek ses seviyesi" gibi kullanmayın. Gerçek genlik
+  görselleştirmesi gerekiyorsa PCM veren bir oynatma hattı gerekir; bu daha fazla
+  geliştirme ve bakım işidir, ücretsiz bir servis gerektirmese de tek başına
+  mevcut TTS API'siyle elde edilemez.
+- Ücretsiz ilk sürümde ses efekti (SFX) eklemeyin veya isteğe bağlı sessize alma
+  seçeneği sunun. Ekran okuyucu, kulaklık ve sessiz ortamda rahatsız edici olabilir.
+
+5. Ücretsiz test ve dağıtım güvenliği
+- JUnit/Robolectric ile cümle bölme, TTS init başarısızlığı, hata sonrası kuyruk
+  temizliği, kesme ve otomatik dinlemeye dönüş senaryolarını test edin. Bunlar
+  yeni ücretli araç gerektirmez.
+- En az bir gerçek Android cihazda Türkçe ses paketi yüklü/yüklü değil, medya
+  sesi sıfır, kulaklık/Bluetooth, mikrofon izni reddi, ağ yok ve 429 durumlarını
+  deneyin. Emülatör tek başına ses motoru uyumluluğunu kanıtlamaz.
+- Kişisel test APK'sında gömülü NVIDIA anahtarıyla yalnızca geçici deneme
+  yapılabilir; bu anahtarı paylaşmayın ve dağıtım anahtarı olarak kabul etmeyin.
+  Uygulama dağıtılacaksa ücretsiz kota garantisi olmayan, güvenli bir sunucu
+  tarafı proxy gerekir; ücretsiz katmanların limitleri/şartları değişebilir.
+  Sadece APK'yı obfuscate etmek anahtarı korumaz.
+- Demo yanıtlarında "Demo yanıtı — NVIDIA'ya bağlanılmadı" etiketini hem metin
+  hem sesli ekranda gösterin; test sonuçlarını gerçek AI yanıtıyla karıştırmayın.
+
+ÖNERİLEN UYGULAMA SIRASI (EK ÜCRET OLMADAN)
+-------------------------------------------
+1. TTS hata durumunu görünür yapın ve başarısız init sonrası kilitlenmeyi giderin.
+2. Gerçek Android cihazda Türkçe TTS ayarını doğrulayın; uygulamaya kısa ses testi
+   ve cihaz ayarlarına yönlendirme ekleyin.
+3. Animasyonu gerçek utterance olaylarına bağlayın; yapay ses seviyesi üretimini
+   kaldırın.
+4. Tanıma sessizlik süresini test edin; cihaz içi tanıma mevcutsa kullanın, yoksa
+   varsayılan servisle devam edin.
+5. Ücretsiz NVIDIA metin kotası/model erişimini doğrulayın; hata, kota ve demo
+   durumlarını kullanıcıya ayırın.
+6. Testleri çalıştırıp fiziksel cihaz doğrulaması yapın.
+7. Uygulama başkalarına dağıtılacaksa API anahtarını APK'dan çıkarmayı yayın
+   öncesi zorunlu iş olarak ele alın. Tamamen ücretsiz ve güvenli üretim proxy'si
+   her zaman garanti edilemez; bu maliyet/operasyon kararıdır.
+
+İNCELEME SINIRI
+---------------
+İlk bulgular kaynak kodunun statik incelemesine dayanır; gerçek cihaz logcat'i,
+kurulu TTS motoru/Türkçe ses paketi, medya seviyesi ve NVIDIA hesabının canlı API
+yanıtı incelenmedi. Bu nedenle belirli cihazdaki sessizliğin tek nedeni
+kanıtlanmış değildir. Koddan doğrulanan mimari şudur: NVIDIA'dan ses verisi
+istenmez; konuşma cihazın Android TTS motorunda üretilir.
+
+UYGULAMA DURUMU (22.12.2026)
+---------------------------
+- TTS hazırlama/utterance hataları artık sessizce normal konuşma tamamlandı gibi
+  gösterilmiyor; ayrı ses hatası durumu ve yanıtı yeniden seslendirme/yeniden
+  dinleme kontrolü eklendi.
+- Türkçe ses bulunmadığında sistemin başka diline sessizce geçmek yerine hata
+  bildiriliyor. SPEAKING durumu yalnızca TTS gerçek utterance başlangıcını
+  bildirdiğinde gösteriliyor.
+- Konuşma sırasında üretilen sahte mikrofon seviyesi animasyonu kaldırıldı;
+  küre gerçek mikrofon RMS'ini dinlemede, faz tabanlı görsel pulse'ı ise gerçek
+  TTS oynarken kullanıyor.
+- Android 13+ cihazlarda destek varsa cihaz içi konuşma tanıma seçiliyor;
+  destek yoksa Android'in varsayılan tanıma servisine dönülüyor. Konuşma sonu
+  sessizlik eşikleri artırıldı.
+- Demo sesli yanıtı arayüzde etiketlendi. Cümle bölme ve seslendirme metnini
+  Markdown'dan temizleme için birim testleri eklendi.
+- Ücretli/harici TTS API'sine geçilmedi: mevcut ücretsiz cihaz TTS'i için
+  hatalar görünür ve tekrar denenebilir hale getirildi. Bu yol NVIDIA tarafından
+  üretilen bir ses değildir.
+- Build-time NVIDIA anahtarı ve Secrets Gradle Plugin kaldırıldı. Kullanıcı
+  anahtarı Ayarlar'dan giriliyor ve Android Keystore tabanlı şifreli depoda
+  tutuluyor; GitHub derlemesi artık anahtarı APK'ya enjekte etmiyor. Cihaz
+  sahibine ait runtime anahtarı, rooted/ele geçirilmiş cihazda yine okunabilir;
+  çok kullanıcılı üretim dağıtımında backend/proxy daha güçlü koruma sağlar.
+- GitHub Actions artık her branch push'unda, pull request'te ve manuel
+  çalıştırmada unit testleri çalıştırıp debug APK üretiyor ve 30 günlük artifact
+  olarak saklıyor. Workflow, NVIDIA anahtarı olmadan build ediliyor.
+
+Doğrulama: kaynak değişikliklerinde `git diff --check` ve Türkçe/İngilizce XML
+kaynak ayrıştırması başarılı. `./gradlew :app:testDebugUnitTest` Android SDK
+konumu bulunmadığı için başlayamadı; GitHub workflow'u henüz bu değişiklikler
+push edilmediğinden çalıştırılmadı. Fiziksel cihazda ses testi yapılmadı.
+
+KALAN DOĞRULAMA VE SINIRLAR
+---------------------------
+- Gerçek Türkçe TTS çıkışı; cihazdaki motor, ses paketi, medya seviyesi ve
+  Bluetooth yönlendirmesiyle fiziksel Android cihazda doğrulanmalı.
+- Sesli mod kısa yanıt için 180 token ve yarı çift yönlü çalışma sınırlarını
+  koruyor. TTS sesi/hızı için uygulama içi seçim ve NVIDIA model kataloğunu canlı
+  doğrulama bu değişikliklere dahil değil.
+- GitHub Actions debug APK üretir; imzalı release dağıtımı yapmaz. Workflow,
+  değişiklikler GitHub'a gönderildikten sonra ilk kez çalışacaktır.

@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.BuildConfig
 import com.example.domain.model.ApiFormat
 import com.example.domain.model.AuthType
 import com.example.domain.model.NvidiaModelRouter
@@ -32,27 +31,9 @@ private val Context.lumenDataStore: DataStore<Preferences> by preferencesDataSto
 class SettingsDataStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
-    private val envNvidiaKey: String
-        get() = BuildConfig.NVIDIA_API_KEY.takeIf {
-            it.isNotBlank() && it != "MY_NVIDIA_API_KEY"
-        }.orEmpty()
-
     val serverConfigFlow: Flow<ServerConfig> = context.lumenDataStore.data.map { prefs ->
         val savedBaseUrl = prefs[KEY_BASE_URL]
-        val explicitDemo = prefs[KEY_EXPLICIT_DEMO] ?: false
         val autoModel = prefs[KEY_AUTO_MODEL] ?: true
-
-        if (!explicitDemo && savedBaseUrl.isNullOrBlank() && envNvidiaKey.isNotEmpty()) {
-            return@map ServerConfig(
-                baseUrl = NVIDIA_BASE_URL,
-                apiFormat = ApiFormat.OPENAI_COMPATIBLE,
-                authType = AuthType.BEARER_TOKEN,
-                modelName = NVIDIA_DEFAULT_MODEL,
-                autoModelSelection = autoModel,
-                systemPrompt = prefs[KEY_SYSTEM_PROMPT] ?: ServerConfig.DEFAULT_SYSTEM_PROMPT,
-                temperature = prefs[KEY_TEMPERATURE] ?: 0.7f
-            )
-        }
 
         val resolvedBaseUrl = savedBaseUrl.orEmpty()
         val resolvedAuth = if (resolvedBaseUrl.contains("integrate.api.nvidia.com", ignoreCase = true)) {
@@ -102,7 +83,6 @@ class SettingsDataStore @Inject constructor(
         val trimmedUrl = config.baseUrl.trim()
         context.lumenDataStore.edit { prefs ->
             prefs[KEY_BASE_URL] = trimmedUrl
-            prefs[KEY_EXPLICIT_DEMO] = trimmedUrl.isEmpty()
             prefs[KEY_API_FORMAT] = config.apiFormat.name
             prefs[KEY_AUTH_TYPE] = config.authType.name
             prefs[KEY_CUSTOM_ENDPOINT] = config.customEndpointPath.trim()
@@ -127,11 +107,9 @@ class SettingsDataStore @Inject constructor(
     }
 
     companion object {
-        const val NVIDIA_BASE_URL = "https://integrate.api.nvidia.com"
         const val NVIDIA_DEFAULT_MODEL = NvidiaModelRouter.MODEL_FAST
 
         private val KEY_BASE_URL = stringPreferencesKey("base_url")
-        private val KEY_EXPLICIT_DEMO = booleanPreferencesKey("explicit_demo")
         private val KEY_API_FORMAT = stringPreferencesKey("api_format")
         private val KEY_AUTH_TYPE = stringPreferencesKey("auth_type")
         private val KEY_CUSTOM_ENDPOINT = stringPreferencesKey("custom_endpoint_path")

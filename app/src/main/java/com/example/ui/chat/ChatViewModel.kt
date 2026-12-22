@@ -672,7 +672,7 @@ class ChatViewModel @Inject constructor(
     private fun formatErrorMessage(error: AppError): String = when (error) {
         AppError.NoConnection -> "Sunucuya bağlanılamadı. İnternet bağlantınızı ve sunucu adresini kontrol edin."
         AppError.Timeout -> "İstek zaman aşımına uğradı. Sunucu yoğun olabilir veya yanıt vermiyor."
-        AppError.Unauthorized -> "Yetkilendirme başarısız (401). AI Studio Secrets panelindeki NVIDIA_API_KEY değerini kontrol edin."
+        AppError.Unauthorized -> "Yetkilendirme başarısız (401). Ayarlar'daki NVIDIA API anahtarını kontrol edin."
         AppError.RateLimited -> "Çok fazla istek gönderildi (429). Lütfen biraz bekleyip tekrar deneyin."
         is AppError.ServerError -> "Sunucu hatası oluştu (${error.code}). ${error.detail.orEmpty()}".trim()
         is AppError.HttpError -> "HTTP hatası (${error.code}). ${error.detail.orEmpty()}".trim()

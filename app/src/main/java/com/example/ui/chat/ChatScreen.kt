@@ -96,6 +96,7 @@ import com.example.ui.voice.VoicePhase
 import com.example.ui.voice.VoiceSessionManager
 import com.example.ui.voice.extractReadySpeechSentences
 import com.example.ui.voice.naturalThinkingFillers
+import com.example.ui.voice.stripMarkdownForSpeech
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -190,13 +191,14 @@ fun ChatScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     var showServerSheet by remember { mutableStateOf(false) }
 
-    // Saliha Live (NVIDIA_API_KEY sohbet hattı ile animasyonlu sesli sohbet) durumu
+    // Saliha Live (NVIDIA metin yanıtı + Android konuşma tanıma/TTS) durumu
     var isVoiceOpen by remember { mutableStateOf(false) }
     var voicePhase by remember { mutableStateOf(VoicePhase.IDLE) }
     var isVoiceMuted by remember { mutableStateOf(false) }
     var voiceAudioLevel by remember { mutableFloatStateOf(0f) }
     var voiceLiveTranscript by remember { mutableStateOf("") }
     var voiceCaption by remember { mutableStateOf("") }
+    var voiceReplyText by remember { mutableStateOf("") }
     var waitingForVoiceReply by remember { mutableStateOf(false) }
     var voiceActiveReplyId by remember { mutableStateOf<String?>(null) }
     var voiceSpokenCursor by remember { mutableStateOf(0) }
@@ -215,6 +217,7 @@ fun ChatScreen(
             onFinalTranscript = { finalText ->
                 voiceLiveTranscript = finalText
                 voiceCaption = finalText
+                voiceReplyText = ""
                 voiceActiveReplyId = null
                 voiceSpokenCursor = 0
                 waitingForVoiceReply = true
@@ -245,6 +248,11 @@ fun ChatScreen(
             },
             onSoftError = {
                 voiceLiveTranscript = ""
+            },
+            onSpeechOutputError = {
+                if (latestVoiceOpen && !latestVoiceMuted) {
+                    voicePhase = VoicePhase.AUDIO_ERROR
+                }
             }
         )
     }
@@ -261,19 +269,6 @@ fun ChatScreen(
             voiceManager.stopListening()
         } else if (voicePhase == VoicePhase.LISTENING) {
             voiceManager.startListening()
-        }
-    }
-
-    LaunchedEffect(isVoiceOpen, voicePhase) {
-        if (isVoiceOpen && voicePhase == VoicePhase.SPEAKING) {
-            var tick = 0
-            while (true) {
-                val wave = 0.42f + 0.34f * kotlin.math.abs(kotlin.math.sin(tick * 0.45f)) +
-                    0.12f * kotlin.math.sin(tick * 1.3f)
-                voiceAudioLevel = wave.coerceIn(0.25f, 0.92f)
-                tick++
-                delay(70L)
-            }
         }
     }
 
@@ -314,6 +309,8 @@ fun ChatScreen(
 
         val streamDone = !uiState.isThinking && !uiState.isGenerating
         if (assistant.content.isNotBlank()) {
+            voiceReplyText = assistant.content
+            voiceCaption = assistant.content
             val (readySentences, newCursor) = extractReadySpeechSentences(
                 rawText = assistant.content,
                 alreadyConsumed = voiceSpokenCursor,
@@ -322,8 +319,6 @@ fun ChatScreen(
             )
             if (readySentences.isNotEmpty()) {
                 voiceSpokenCursor = newCursor
-                voiceCaption = assistant.content
-                voicePhase = VoicePhase.SPEAKING
                 readySentences.forEach { sentence ->
                     voiceManager.enqueueSentence(sentence)
                 }
@@ -341,6 +336,7 @@ fun ChatScreen(
         voicePhase = VoicePhase.IDLE
         voiceLiveTranscript = ""
         voiceCaption = ""
+        voiceReplyText = ""
     }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
@@ -350,6 +346,7 @@ fun ChatScreen(
         isVoiceMuted = false
         voiceLiveTranscript = ""
         voiceCaption = ""
+        voiceReplyText = ""
         voicePhase = if (granted) VoicePhase.LISTENING else VoicePhase.PERMISSION_DENIED
     }
 
@@ -365,6 +362,7 @@ fun ChatScreen(
             isVoiceMuted = false
             voiceLiveTranscript = ""
             voiceCaption = ""
+            voiceReplyText = ""
             voicePhase = VoicePhase.LISTENING
         } else {
             runCatching {
@@ -699,6 +697,9 @@ fun ChatScreen(
         isMuted = isVoiceMuted,
         liveTranscript = voiceLiveTranscript,
         captionText = voiceCaption,
+        isDemoMode = !uiState.isLiveServer,
+        canRetrySpeech = voiceReplyText.isNotBlank() && !uiState.isThinking && !uiState.isGenerating,
+        canResumeListening = !waitingForVoiceReply || (!uiState.isThinking && !uiState.isGenerating),
         onToggleMute = {
             isVoiceMuted = !isVoiceMuted
             if (isVoiceMuted) {
@@ -720,6 +721,16 @@ fun ChatScreen(
             voiceLiveTranscript = ""
             voicePhase = VoicePhase.LISTENING
         },
+        onRetrySpeechOutput = {
+            val retryText = stripMarkdownForSpeech(voiceReplyText, codeSpokenPlaceholder)
+            if (retryText.isNotBlank() && !uiState.isThinking && !uiState.isGenerating) {
+                voicePhase = VoicePhase.THINKING
+                voiceManager.retrySpeech(retryText)
+            } else if (!uiState.isThinking && !uiState.isGenerating) {
+                voicePhase = VoicePhase.LISTENING
+                voiceManager.startListening()
+            }
+        },
         onRequestPermission = {
             runCatching {
                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
@@ -735,6 +746,7 @@ fun ChatScreen(
             voicePhase = VoicePhase.IDLE
             voiceLiveTranscript = ""
             voiceCaption = ""
+            voiceReplyText = ""
         }
     )
     }

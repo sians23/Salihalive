@@ -3,6 +3,7 @@ package com.example.ui.voice
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -17,12 +18,9 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * NVIDIA_API_KEY tabanlı Saliha sohbet hattıyla çalışan, hızlı tepkili ve çökme korumalı
- * sesli sohbet yöneticisi.
+ * Android konuşma tanıma ve cihazın TextToSpeech motoruyla çalışan sesli sohbet yöneticisi.
  *
- * - TTS açılışta önceden ısıtılır; hazır olmadan gelen cümleler düşürülmez, kuyruğa alınır.
- * - Çevrimdışı (yerel) Türkçe kadın sesi önceliklidir; ağ sesinin sessizce hata vermesi engellenir.
- * - USAGE_MEDIA ses kanalı atanarak sesin her cihazda net ve yüksek duyulması sağlanır.
+ * TTS hazır değilken gelen cümleleri kuyruğa alır ve ses çıkışı hatalarını bildirir.
  */
 class VoiceSessionManager(
     context: Context,
@@ -33,7 +31,8 @@ class VoiceSessionManager(
     private val onSpeakingStarted: () -> Unit = {},
     private val onSpeakingFinished: () -> Unit,
     private val onUnavailable: () -> Unit,
-    private val onSoftError: () -> Unit
+    private val onSoftError: () -> Unit,
+    private val onSpeechOutputError: () -> Unit = {}
 ) {
     private val appContext: Context = context.applicationContext ?: context
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -41,9 +40,9 @@ class VoiceSessionManager(
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
     private var isTtsInitStarted = false
+    private var ttsFailedForCurrentTurn = false
     private var isDestroyed = false
     private var shouldKeepListening = false
-    private var usedFallbackVoice = false
 
     private var restartRunnable: Runnable? = null
     private var activeUtteranceCount = 0
@@ -61,7 +60,7 @@ class VoiceSessionManager(
     }
 
     private fun ensureTtsInitialized() {
-        if (isDestroyed || isTtsInitStarted) return
+        if (isDestroyed || isTtsInitStarted || ttsFailedForCurrentTurn) return
         isTtsInitStarted = true
         mainHandler.post {
             if (isDestroyed) return@post
@@ -74,121 +73,138 @@ class VoiceSessionManager(
                             configureTtsSafely()
                         } else {
                             Log.e(TAG, "TextToSpeech init failed with status=$status")
-                            isTtsReady = false
-                            flushPendingOrFinishIfIdle()
+                            failSpeechOutput("TTS initialization failed with status=$status")
                         }
                     }
                 }
             } catch (t: Throwable) {
-                Log.e(TAG, "TextToSpeech constructor threw", t)
-                isTtsReady = false
-                textToSpeech = null
+                failSpeechOutput("TextToSpeech constructor failed", t)
             }
         }
     }
 
     private fun configureTtsSafely() {
-        val tts = textToSpeech ?: return
+        val tts = textToSpeech
+            ?: return failSpeechOutput("TextToSpeech engine was not created.")
         try {
-            // Ses çıkışını medya kanalına yönlendir (sessiz/kısık arama kanalı sorunlarını önler)
-            runCatching {
-                tts.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-            }
+            tts.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
 
             val turkish = Locale.forLanguageTag("tr-TR")
             val langResult = tts.setLanguage(turkish)
-            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                Log.w(TAG, "tr-TR language missing/unsupported ($langResult), falling back to default locale.")
-                runCatching { tts.setLanguage(Locale.getDefault()) }
-            } else {
-                pickBestTurkishVoice(tts)
+            val hasTurkishVoice = pickBestTurkishVoice(tts)
+            if ((langResult == TextToSpeech.LANG_MISSING_DATA ||
+                    langResult == TextToSpeech.LANG_NOT_SUPPORTED) && !hasTurkishVoice
+            ) {
+                throw IllegalStateException("Turkish TTS voice or language data is unavailable.")
             }
 
-            // Doğal, sıcak ve genç kız ses tonuyla hızlı günlük konuşma temposu
-            runCatching { tts.setSpeechRate(1.10f) }
-            runCatching { tts.setPitch(1.14f) }
-            runCatching {
-                tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        mainHandler.post {
-                            if (isDestroyed) return@post
-                            if (utteranceId?.startsWith(PREFIX_CONTENT) == true) {
+            tts.setSpeechRate(1.0f)
+            tts.setPitch(1.0f)
+            tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    mainHandler.post {
+                        if (isDestroyed) return@post
+                        if (utteranceId?.startsWith(PREFIX_CONTENT) == true) {
+                            if (activeUtteranceTexts.containsKey(utteranceId)) {
                                 fillerSpeaking = false
                                 onSpeakingStarted()
                             }
                         }
                     }
+                }
 
-                    override fun onDone(utteranceId: String?) {
-                        mainHandler.post {
-                            if (isDestroyed) return@post
-                            activeUtteranceTexts.remove(utteranceId)
-                            handleUtteranceEnded(utteranceId)
+                override fun onDone(utteranceId: String?) {
+                    mainHandler.post {
+                        if (isDestroyed) return@post
+                        if (utteranceId?.startsWith(PREFIX_CONTENT) == true) {
+                            if (activeUtteranceTexts.remove(utteranceId) == null) return@post
                         }
+                        handleUtteranceEnded(utteranceId)
                     }
+                }
 
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        mainHandler.post {
-                            if (isDestroyed) return@post
-                            handleUtteranceError(utteranceId)
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    mainHandler.post {
+                        if (isDestroyed) return@post
+                        if (utteranceId?.startsWith(PREFIX_CONTENT) == true &&
+                            !activeUtteranceTexts.containsKey(utteranceId)
+                        ) {
+                            return@post
                         }
+                        handleUtteranceError(utteranceId)
                     }
+                }
 
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        mainHandler.post {
-                            if (isDestroyed) return@post
-                            Log.e(TAG, "TTS utterance error code=$errorCode id=$utteranceId")
-                            handleUtteranceError(utteranceId)
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    mainHandler.post {
+                        if (isDestroyed) return@post
+                        Log.e(TAG, "TTS utterance error code=$errorCode id=$utteranceId")
+                        if (utteranceId?.startsWith(PREFIX_CONTENT) == true &&
+                            !activeUtteranceTexts.containsKey(utteranceId)
+                        ) {
+                            return@post
                         }
+                        handleUtteranceError(utteranceId)
                     }
-                })
-            }
+                }
+            })
 
             isTtsReady = true
             Log.d(TAG, "TextToSpeech ready. Flushing ${pendingSentences.size} queued sentence(s).")
             flushPendingSentences()
         } catch (t: Throwable) {
-            Log.e(TAG, "Failed configuring TTS", t)
-            isTtsReady = false
+            failSpeechOutput("Failed configuring TextToSpeech", t)
         }
+    }
+
+    private fun failSpeechOutput(reason: String, cause: Throwable? = null) {
+        if (isDestroyed) return
+        if (cause == null) {
+            Log.e(TAG, reason)
+        } else {
+            Log.e(TAG, reason, cause)
+        }
+        isTtsReady = false
+        isTtsInitStarted = false
+        ttsFailedForCurrentTurn = true
+        activeUtteranceCount = 0
+        fillerSpeaking = false
+        streamFinishedForCurrentTurn = true
+        pendingSentences.clear()
+        activeUtteranceTexts.clear()
+        val failedTts = textToSpeech
+        textToSpeech = null
+        try {
+            failedTts?.stop()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "TextToSpeech engine was already stopped during cleanup.", e)
+        }
+        try {
+            failedTts?.shutdown()
+        } catch (e: IllegalStateException) {
+            Log.w(TAG, "TextToSpeech engine could not be shut down.", e)
+        }
+        onSpeechOutputError()
     }
 
     private fun handleUtteranceError(utteranceId: String?) {
-        val failedText = activeUtteranceTexts.remove(utteranceId)
-        val tts = textToSpeech
-        if (!usedFallbackVoice && tts != null && !failedText.isNullOrBlank()) {
-            usedFallbackVoice = true
-            Log.w(TAG, "Retrying failed utterance with default Turkish TTS voice.")
-            runCatching {
-                tts.defaultVoice?.let { tts.voice = it }
-                tts.setLanguage(Locale.forLanguageTag("tr-TR"))
-            }
-            val retryId = "${PREFIX_CONTENT}${UUID.randomUUID()}"
-            activeUtteranceTexts[retryId] = failedText
-            val code = runCatching {
-                tts.speak(failedText, TextToSpeech.QUEUE_FLUSH, null, retryId)
-            }.getOrDefault(TextToSpeech.ERROR)
-            if (code == TextToSpeech.SUCCESS) {
-                return
-            }
-            activeUtteranceTexts.remove(retryId)
-        }
-        handleUtteranceEnded(utteranceId)
+        activeUtteranceTexts.remove(utteranceId)
+        failSpeechOutput("TTS could not play utterance id=$utteranceId")
     }
 
-    private fun pickBestTurkishVoice(tts: TextToSpeech) {
+    private fun pickBestTurkishVoice(tts: TextToSpeech): Boolean {
         val voices = try {
             tts.voices?.toList().orEmpty()
         } catch (_: Throwable) {
             emptyList()
         }
-        if (voices.isEmpty()) return
+        if (voices.isEmpty()) return false
 
         val femaleHints = listOf(
             "female", "woman", "girl", "kadın", "filiz", "yelda", "seda",
@@ -208,7 +224,6 @@ class VoiceSessionManager(
             val isExplicitlyMale = !isExplicitlyFemale && maleHints.any { combined.contains(it) }
             if (isExplicitlyFemale) score += 100
             if (isExplicitlyMale) score -= 100
-            // Çevrimdışı/yerel seslere öncelik ver: ağ sesleri bağlantısız/yavaş ortamda sessizce başarısız olabiliyor
             val needsNetwork = runCatching { voice.isNetworkConnectionRequired }.getOrDefault(false)
             if (!needsNetwork) score += 45
             score += runCatching { voice.quality / 50 }.getOrDefault(0)
@@ -221,14 +236,15 @@ class VoiceSessionManager(
                 .maxByOrNull { voiceScore(it) }
         } catch (_: Throwable) {
             null
-        }
-        if (bestTr != null) {
-            try {
-                tts.voice = bestTr
-                Log.d(TAG, "Selected Turkish TTS voice: ${bestTr.name} (network=${bestTr.isNetworkConnectionRequired})")
-            } catch (t: Throwable) {
-                Log.w(TAG, "Could not assign custom Turkish voice; keeping default.", t)
-            }
+        } ?: return false
+
+        return try {
+            tts.voice = bestTr
+            Log.d(TAG, "Selected Turkish TTS voice: ${bestTr.name} (network=${bestTr.isNetworkConnectionRequired})")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not assign Turkish TTS voice.", t)
+            false
         }
     }
 
@@ -252,13 +268,8 @@ class VoiceSessionManager(
         if (!isTtsReady || pendingSentences.isEmpty()) return
         val copy = pendingSentences.toList()
         pendingSentences.clear()
-        copy.forEach { sentence -> speakSentenceNow(sentence) }
-    }
-
-    private fun flushPendingOrFinishIfIdle() {
-        if (streamFinishedForCurrentTurn && activeUtteranceCount == 0 && !fillerSpeaking) {
-            pendingSentences.clear()
-            onSpeakingFinished()
+        copy.forEach { sentence ->
+            if (!ttsFailedForCurrentTurn) speakSentenceNow(sentence)
         }
     }
 
@@ -280,7 +291,15 @@ class VoiceSessionManager(
         }
         if (speechRecognizer == null) {
             speechRecognizer = try {
-                SpeechRecognizer.createSpeechRecognizer(appContext).apply {
+                val recognizer = if (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(appContext)
+                ) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(appContext)
+                }
+                recognizer.apply {
                     setRecognitionListener(createListener())
                 }
             } catch (t: Throwable) {
@@ -384,7 +403,6 @@ class VoiceSessionManager(
 
     fun startListening() {
         if (isDestroyed) return
-        ensureTtsInitialized()
         if (activeUtteranceCount == 0 && pendingSentences.isEmpty() && !fillerSpeaking) {
             stopSpeaking()
         }
@@ -402,8 +420,8 @@ class VoiceSessionManager(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 600L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 450L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1_500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1_200L)
             }
             try {
                 speechRecognizer?.startListening(intent)
@@ -431,37 +449,46 @@ class VoiceSessionManager(
     }
 
     fun beginReplyTurn() {
-        ensureTtsInitialized()
         activeUtteranceCount = 0
         streamFinishedForCurrentTurn = false
         fillerSpeaking = false
+        ttsFailedForCurrentTurn = false
         pendingSentences.clear()
         activeUtteranceTexts.clear()
+        ensureTtsInitialized()
+    }
+
+    fun retrySpeech(text: String) {
+        if (isDestroyed || text.isBlank()) return
+        beginReplyTurn()
+        enqueueSentence(text)
+        markReplyStreamComplete()
     }
 
     fun speakFiller(phrase: String) {
         if (isDestroyed || phrase.isBlank() || activeUtteranceCount > 0 || pendingSentences.isNotEmpty()) return
         stopListening()
         mainHandler.post {
-            if (isDestroyed || !isTtsReady || activeUtteranceCount > 0 || pendingSentences.isNotEmpty()) return@post
+            if (isDestroyed || ttsFailedForCurrentTurn || !isTtsReady ||
+                activeUtteranceCount > 0 || pendingSentences.isNotEmpty()
+            ) return@post
             fillerSpeaking = true
             val utteranceId = "${PREFIX_FILLER}${UUID.randomUUID()}"
             val result = runCatching {
                 textToSpeech?.speak(phrase, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
             }.getOrDefault(TextToSpeech.ERROR)
             if (result != TextToSpeech.SUCCESS) {
-                fillerSpeaking = false
-                Log.w(TAG, "speakFiller returned ERROR")
+                failSpeechOutput("TTS could not start filler speech (status=$result)")
             }
         }
     }
 
     fun enqueueSentence(sentence: String) {
-        if (isDestroyed || sentence.isBlank()) return
+        if (isDestroyed || ttsFailedForCurrentTurn || sentence.isBlank()) return
         ensureTtsInitialized()
         stopListening()
         mainHandler.post {
-            if (isDestroyed) return@post
+            if (isDestroyed || ttsFailedForCurrentTurn) return@post
             if (!isTtsReady) {
                 Log.d(TAG, "TTS not ready yet; queueing sentence (${sentence.length} chars)")
                 pendingSentences.add(sentence)
@@ -474,7 +501,7 @@ class VoiceSessionManager(
     private fun speakSentenceNow(sentence: String) {
         val tts = textToSpeech
         if (tts == null || isDestroyed) {
-            flushPendingOrFinishIfIdle()
+            if (!isDestroyed) failSpeechOutput("TextToSpeech engine is unavailable.")
             return
         }
         activeUtteranceCount++
@@ -491,22 +518,19 @@ class VoiceSessionManager(
             Log.e(TAG, "tts.speak threw exception", t)
             TextToSpeech.ERROR
         }
-        if (result == TextToSpeech.SUCCESS) {
-            onSpeakingStarted()
-        } else {
+        if (result != TextToSpeech.SUCCESS) {
             Log.e(TAG, "tts.speak returned ERROR ($result)")
             activeUtteranceTexts.remove(utteranceId)
-            activeUtteranceCount = (activeUtteranceCount - 1).coerceAtLeast(0)
-            if (streamFinishedForCurrentTurn && activeUtteranceCount == 0 && pendingSentences.isEmpty()) {
-                onSpeakingFinished()
-            }
+            failSpeechOutput("TTS rejected utterance with status=$result")
         }
     }
 
     fun markReplyStreamComplete() {
         mainHandler.post {
             streamFinishedForCurrentTurn = true
-            if (!isDestroyed && activeUtteranceCount == 0 && !fillerSpeaking && pendingSentences.isEmpty()) {
+            if (!isDestroyed && !ttsFailedForCurrentTurn &&
+                activeUtteranceCount == 0 && !fillerSpeaking && pendingSentences.isEmpty()
+            ) {
                 onSpeakingFinished()
             }
         }

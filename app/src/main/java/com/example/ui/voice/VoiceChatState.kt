@@ -10,7 +10,8 @@ enum class VoicePhase {
     SPEAKING,
     MUTED,
     PERMISSION_DENIED,
-    UNAVAILABLE
+    UNAVAILABLE,
+    AUDIO_ERROR
 }
 
 /**

@@ -63,7 +63,7 @@ import com.example.ui.theme.LumenTheme
 import com.example.ui.theme.LumenViolet
 
 /**
- * NVIDIA_API_KEY tabanlı Saliha Live tam ekran animasyonlu sesli sohbet arayüzü.
+ * NVIDIA metin yanıtlarını Android konuşma tanıma ve cihaz TTS motoruyla sunan sesli sohbet arayüzü.
  */
 @Composable
 fun VoiceChatOverlay(
@@ -77,6 +77,10 @@ fun VoiceChatOverlay(
     onInterruptClick: () -> Unit,
     onRequestPermission: () -> Unit,
     onClose: () -> Unit,
+    isDemoMode: Boolean = false,
+    canRetrySpeech: Boolean = false,
+    canResumeListening: Boolean = true,
+    onRetrySpeechOutput: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -131,6 +135,14 @@ fun VoiceChatOverlay(
                             style = MaterialTheme.typography.titleSmall,
                             color = Color.White
                         )
+                        if (isDemoMode) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(id = R.string.voice_demo_mode),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LumenBlue
+                            )
+                        }
                     }
                 }
 
@@ -166,6 +178,7 @@ fun VoiceChatOverlay(
                             VoicePhase.IDLE -> R.string.voice_phase_idle
                             VoicePhase.PERMISSION_DENIED -> R.string.voice_phase_permission_title
                             VoicePhase.UNAVAILABLE -> R.string.voice_unavailable
+                            VoicePhase.AUDIO_ERROR -> R.string.voice_audio_error
                         }
                     )
 
@@ -226,6 +239,33 @@ fun VoiceChatOverlay(
                                 },
                                 textAlign = TextAlign.Center
                             )
+                        }
+                        if (phase == VoicePhase.AUDIO_ERROR) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = stringResource(id = R.string.voice_audio_error_desc),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFFFB4AB),
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(
+                                onClick = onRetrySpeechOutput,
+                                enabled = canRetrySpeech || canResumeListening,
+                                modifier = Modifier.testTag("voice_retry_speech_button")
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        id = if (canRetrySpeech) {
+                                            R.string.voice_retry_speech
+                                        } else if (canResumeListening) {
+                                            R.string.voice_resume_listening
+                                        } else {
+                                            R.string.voice_waiting_for_reply
+                                        }
+                                    )
+                                )
+                            }
                         }
                     }
                 }

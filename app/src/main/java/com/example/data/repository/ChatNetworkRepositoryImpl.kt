@@ -1,37 +1,43 @@
 package com.example.data.repository
 
-import com.example.BuildConfig
+import com.example.core.common.AppError
+import com.example.core.security.SecureKeyStore
 import com.example.data.local.preferences.SettingsDataStore
 import com.example.data.remote.sse.AiStreamingClient
 import com.example.data.remote.sse.StreamEvent
+import com.example.di.IoDispatcher
 import com.example.domain.model.ChatMessage
 import com.example.domain.model.ConnectionTestResult
 import com.example.domain.model.ServerConfig
 import com.example.domain.repository.ChatNetworkRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
  * ChatNetworkRepository arayüzünün DataStore ve OkHttp SSE tabanlı gerçek implementasyonu.
- * NVIDIA NIM isteklerinde AI Studio Secrets üzerinden sağlanan BuildConfig.NVIDIA_API_KEY
- * otomatik olarak kullanılır.
+ * NVIDIA NIM anahtarı Android Keystore ile şifrelenmiş kullanıcı ayarlarından alınır.
  */
 @Singleton
 class ChatNetworkRepositoryImpl @Inject constructor(
     private val streamingClient: AiStreamingClient,
-    private val settingsDataStore: SettingsDataStore
+    private val settingsDataStore: SettingsDataStore,
+    private val secureKeyStore: SecureKeyStore,
+    @IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) : ChatNetworkRepository {
 
     override val serverConfig: Flow<ServerConfig> = settingsDataStore.serverConfigFlow
 
     private fun resolveApiKey(config: ServerConfig): String {
-        if (!config.baseUrl.contains("integrate.api.nvidia.com", ignoreCase = true)) {
+        if (!config.isNvidiaEndpoint()) {
             return ""
         }
-        return BuildConfig.NVIDIA_API_KEY.takeIf {
-            it.isNotBlank() && it != "MY_NVIDIA_API_KEY"
-        }.orEmpty()
+        return secureKeyStore.getApiKey()
     }
 
     override suspend fun saveServerConfig(config: ServerConfig) {
@@ -43,15 +49,41 @@ class ChatNetworkRepositoryImpl @Inject constructor(
         history: List<ChatMessage>,
         maxTokens: Int?,
         disableThinking: Boolean
-    ): Flow<StreamEvent> =
-        streamingClient.streamChat(
-            config = config,
-            apiKey = resolveApiKey(config),
-            history = history,
-            maxTokens = maxTokens,
-            disableThinking = disableThinking
+    ): Flow<StreamEvent> = flow {
+        val apiKey = try {
+            withContext(ioDispatcher) { resolveApiKey(config) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emit(
+                StreamEvent.Failure(
+                    AppError.Unknown("API anahtarı güvenli depodan okunamadı. Ayarları kontrol edin.")
+                )
+            )
+            return@flow
+        }
+        emitAll(
+            streamingClient.streamChat(
+                config = config,
+                apiKey = apiKey,
+                history = history,
+                maxTokens = maxTokens,
+                disableThinking = disableThinking
+            )
         )
+    }
 
-    override suspend fun testConnection(config: ServerConfig): ConnectionTestResult =
-        streamingClient.testConnection(config, resolveApiKey(config))
+    override suspend fun testConnection(config: ServerConfig): ConnectionTestResult {
+        val apiKey = try {
+            withContext(ioDispatcher) { resolveApiKey(config) }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            return ConnectionTestResult(
+                success = false,
+                message = "API anahtarı güvenli depodan okunamadı. Ayarları kontrol edin."
+            )
+        }
+        return streamingClient.testConnection(config, apiKey)
+    }
 }
